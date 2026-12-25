@@ -154,6 +154,9 @@ jobs:
 
       - name: Build installer
         shell: bash
+        env:
+          # Keep Git Bash from rewriting /DVERSION=... into a Windows path.
+          MSYS_NO_PATHCONV: '1'
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

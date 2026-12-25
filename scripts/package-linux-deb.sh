@@ -8,6 +8,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)}"
 TARGET="${2:-x86_64-unknown-linux-gnu}"
 BIN_DIR="$ROOT/target/$TARGET/release"
+# Accept a native `cargo build --release` too (outputs under target/release).
+if [[ ! -x "$BIN_DIR/easy2fa" && "$TARGET" == "$(rustc -vV | awk '/^host:/ {print $2}')" ]]; then
+  BIN_DIR="$ROOT/target/release"
+fi
 
 for bin in easy2fa easy2fa-app; do
   [[ -x "$BIN_DIR/$bin" ]] || { echo "Missing $BIN_DIR/$bin (build first)" >&2; exit 1; }
