@@ -1,0 +1,11 @@
+/target
+/dist
+.workbuddy/
+*.vault
+*.e2fa
+*.tmp
+mobile/android/app/src/main/jniLibs/
+mobile/android/.gradle/
+mobile/android/app/build/
+easy2fa-app.xcodeproj/
+.DS_Store

@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/easy2fa-core",
+    "crates/easy2fa-cli",
+    "crates/easy2fa-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+authors = ["easy2fa contributors"]
+repository = "https://github.com/smile-yan/easy2fa"
+description = "Cross-platform 2FA authenticator (TOTP / HOTP / Steam) with an encrypted vault"
+
+[workspace.dependencies]
+easy2fa-core = { path = "crates/easy2fa-core", version = "0.1.0" }
+aes-gcm = "0.11"
+argon2 = "0.6"
+getrandom = "0.3"
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

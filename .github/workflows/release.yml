@@ -1,0 +1,138 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            gui: true
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            gui: true
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            gui: true
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            gui: false
+            musl: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            gui: false
+            musl: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            gui: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ${{ matrix.target }}
+
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux' && matrix.gui
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev pkg-config
+
+      - name: Build
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          GUI: ${{ matrix.gui }}
+          MUSL: ${{ matrix.musl }}
+        run: |
+          set -euo pipefail
+          packages=(-p easy2fa)
+          if [ "$GUI" = "true" ]; then
+            packages+=(-p easy2fa-app)
+          fi
+          if [ "$MUSL" = "true" ]; then
+            export RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes"
+          fi
+          cargo build --release --locked --target "$TARGET" "${packages[@]}"
+
+      - name: Package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          GUI: ${{ matrix.gui }}
+        run: |
+          set -euo pipefail
+          pkg="easy2fa-${TARGET}"
+          mkdir -p "dist/${pkg}"
+
+          case "$TARGET" in
+            *windows*)
+              cp "target/${TARGET}/release/easy2fa.exe" "dist/${pkg}/"
+              if [ "$GUI" = "true" ]; then
+                cp "target/${TARGET}/release/easy2fa-app.exe" "dist/${pkg}/"
+              fi
+              ;;
+            *)
+              cp "target/${TARGET}/release/easy2fa" "dist/${pkg}/"
+              if [ "$GUI" = "true" ]; then
+                cp "target/${TARGET}/release/easy2fa-app" "dist/${pkg}/"
+              fi
+              ;;
+          esac
+
+          mkdir -p artifacts
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            (cd dist && tar -a -cf "../artifacts/${pkg}.zip" "${pkg}")
+          else
+            tar -C dist -czf "artifacts/${pkg}.tar.gz" "${pkg}"
+          fi
+          ls -l artifacts/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy2fa-${{ matrix.target }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
