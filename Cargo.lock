@@ -1396,7 +1396,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "easy2fa"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "clap",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "easy2fa-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "easy2fa-core",
  "easy2fa-scan",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "easy2fa-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "easy2fa-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "easy2fa-scan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
