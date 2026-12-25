@@ -164,6 +164,7 @@ jobs:
           if [ ! -x "$makensis" ]; then
             makensis="$(command -v makensis)"
           fi
+          mkdir -p dist
           outdir="$(pwd -W)/dist"
           "$makensis" "/DVERSION=${version}" "/DOUTDIR=${outdir}" packaging/windows/easy2fa.nsi
           ls -l dist/
