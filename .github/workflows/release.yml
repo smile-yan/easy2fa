@@ -164,7 +164,8 @@ jobs:
           if [ ! -x "$makensis" ]; then
             makensis="$(command -v makensis)"
           fi
-          "$makensis" "/DVERSION=${version}" "/DOUTDIR=dist" packaging/windows/easy2fa.nsi
+          outdir="$(pwd -W)/dist"
+          "$makensis" "/DVERSION=${version}" "/DOUTDIR=${outdir}" packaging/windows/easy2fa.nsi
           ls -l dist/
 
       - uses: actions/upload-artifact@v7

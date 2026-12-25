@@ -10,6 +10,10 @@
 !ifndef TARGET
   !define TARGET "x86_64-pc-windows-msvc"
 !endif
+; NSIS resolves relative paths against the script directory (packaging/windows).
+!ifndef ROOT
+  !define ROOT "..\.."
+!endif
 
 !define APP_NAME "easy2fa"
 !define APP_EXE "easy2fa-app.exe"
@@ -32,8 +36,8 @@ UninstPage instfiles
 Section "easy2fa (CLI + GUI)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
-  File "target\${TARGET}\release\easy2fa.exe"
-  File "target\${TARGET}\release\easy2fa-app.exe"
+  File "${ROOT}\target\${TARGET}\release\easy2fa.exe"
+  File "${ROOT}\target\${TARGET}\release\easy2fa-app.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\easy2fa"
