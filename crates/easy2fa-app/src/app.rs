@@ -5,7 +5,195 @@ use std::time::Duration;
 
 use easy2fa_core::{Vault, build_uri, now};
 use easy2fa_scan::{ScanStatus, Scanner};
-use eframe::egui::{self, Color32, RichText, TextEdit};
+use eframe::egui::{self, Color32, RichText, TextEdit, Widget};
+
+/// Design tokens shared with the desktop (Tauri) UI in `ui/styles.css`.
+///
+/// The desktop app ships light and dark themes; the mobile egui UI follows
+/// the desktop dark palette so all platforms look consistent.
+mod theme {
+    use eframe::egui::Color32;
+
+    pub const BG: Color32 = Color32::from_rgb(0x0a, 0x0f, 0x16);
+    pub const SURFACE: Color32 = Color32::from_rgb(0x11, 0x19, 0x23);
+    pub const SURFACE_2: Color32 = Color32::from_rgb(0x0d, 0x14, 0x1d);
+    pub const SURFACE_3: Color32 = Color32::from_rgb(0x18, 0x22, 0x2f);
+    pub const SURFACE_HOVER: Color32 = Color32::from_rgb(0x1f, 0x2b, 0x3b);
+    pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xee, 0xf7);
+    pub const TEXT_2: Color32 = Color32::from_rgb(0xa3, 0xb1, 0xc4);
+    pub const MUTED: Color32 = Color32::from_rgb(0x6e, 0x7e, 0x93);
+    pub const ACCENT: Color32 = Color32::from_rgb(0x34, 0xd3, 0x99);
+    pub const ACCENT_STRONG: Color32 = Color32::from_rgb(0x6e, 0xe7, 0xb7);
+    pub const ACCENT_CONTRAST: Color32 = Color32::from_rgb(0x04, 0x24, 0x1a);
+    /// Accent at 12% opacity over the dark background (chips, selection).
+    pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x14, 0x33, 0x2b);
+    pub const DANGER: Color32 = Color32::from_rgb(0xf8, 0x71, 0x71);
+    pub const WARN: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
+    pub const CODE: Color32 = Color32::from_rgb(0xf1, 0xf5, 0xf9);
+
+    /// `--border`: white at 7% opacity.
+    pub fn border() -> Color32 {
+        Color32::from_white_alpha(18)
+    }
+
+    /// `--border-strong`: white at 15% opacity.
+    pub fn border_strong() -> Color32 {
+        Color32::from_white_alpha(38)
+    }
+
+    /// `--danger-soft`: danger at low opacity (error banners, chips).
+    pub fn danger_soft() -> Color32 {
+        Color32::from_rgba_unmultiplied(0xf8, 0x71, 0x71, 30)
+    }
+
+    /// `--warn-soft`: warning at low opacity.
+    pub fn warn_soft() -> Color32 {
+        Color32::from_rgba_unmultiplied(0xfb, 0xbf, 0x24, 26)
+    }
+
+    /// egui [`Visuals`](eframe::egui::Visuals) built from the tokens above.
+    pub fn visuals() -> eframe::egui::Visuals {
+        use eframe::egui::{Stroke, Visuals, style::WidgetVisuals};
+
+        let widget = |bg_fill, weak_bg_fill, bg_stroke, fg_color| WidgetVisuals {
+            bg_fill,
+            weak_bg_fill,
+            bg_stroke,
+            corner_radius: 10.into(),
+            fg_stroke: Stroke::new(1.0, fg_color),
+            expansion: 0.0,
+        };
+
+        let mut visuals = Visuals::dark();
+        visuals.dark_mode = true;
+        // Keep "weak" captions (`.weak()`) at the desktop muted tone.
+        visuals.weak_text_alpha = 0.62;
+        visuals.weak_text_color = Some(MUTED);
+        visuals.hyperlink_color = ACCENT;
+        // Panels and windows sit directly on the app background.
+        visuals.panel_fill = BG;
+        visuals.window_fill = BG;
+        visuals.window_stroke = Stroke::new(1.0, border());
+        visuals.window_corner_radius = 18.into();
+        // Cards / groups / separators.
+        visuals.faint_bg_color = SURFACE;
+        // Text edits and scroll bars.
+        visuals.extreme_bg_color = SURFACE_2;
+        visuals.text_edit_bg_color = Some(SURFACE_2);
+        visuals.selection.bg_fill = ACCENT_SOFT;
+        visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+        visuals.warn_fg_color = WARN;
+        visuals.error_fg_color = DANGER;
+        visuals.widgets.noninteractive =
+            widget(SURFACE, SURFACE_2, Stroke::new(1.0, border()), TEXT);
+        visuals.widgets.inactive = widget(SURFACE_3, SURFACE_3, Stroke::new(1.0, border()), TEXT);
+        visuals.widgets.hovered = widget(
+            SURFACE_HOVER,
+            SURFACE_HOVER,
+            Stroke::new(1.0, border_strong()),
+            TEXT,
+        );
+        visuals.widgets.active = widget(ACCENT, ACCENT, Stroke::new(1.0, ACCENT), ACCENT_CONTRAST);
+        visuals.widgets.open = widget(
+            SURFACE_HOVER,
+            SURFACE_HOVER,
+            Stroke::new(1.0, border_strong()),
+            TEXT,
+        );
+        visuals
+    }
+}
+
+/// A filled accent button matching the desktop `.btn-primary`.
+fn primary_button(text: &'static str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text).color(theme::ACCENT_CONTRAST))
+        .fill(theme::ACCENT)
+        .stroke(egui::Stroke::NONE)
+}
+
+/// A surface card matching the desktop `.card` (radius 18, 1px border).
+fn card_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::SURFACE)
+        .stroke(egui::Stroke::new(1.0, theme::border()))
+        .corner_radius(18)
+        .inner_margin(egui::Margin::symmetric(16, 14))
+}
+
+/// A soft danger button (`.btn-danger` on the desktop).
+fn danger_soft_button(text: &'static str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text).color(theme::DANGER))
+        .fill(theme::danger_soft())
+        .stroke(egui::Stroke::NONE)
+}
+
+/// A soft rounded banner for notices and errors.
+fn banner(ui: &mut egui::Ui, text: String, fg: Color32, bg: Color32) {
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(10)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).color(fg).small());
+        });
+}
+
+/// Per-kind account badge, mirroring the desktop `.badge-*` chips.
+fn kind_badge(ui: &mut egui::Ui, kind: &str) {
+    let (fg, bg) = match kind {
+        "TOTP" => (theme::ACCENT, theme::ACCENT_SOFT),
+        "HOTP" => (
+            Color32::from_rgb(0xa5, 0xb4, 0xfc),
+            Color32::from_rgba_unmultiplied(99, 102, 241, 30),
+        ),
+        _ => (
+            Color32::from_rgb(0x67, 0xe8, 0xf9),
+            Color32::from_rgba_unmultiplied(34, 211, 238, 26),
+        ),
+    };
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(6)
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(RichText::new(kind).color(fg).small());
+        });
+}
+
+/// Circular countdown timer like the desktop `.timer` ring.
+fn countdown_ring(ui: &mut egui::Ui, fraction: f32, seconds: u64) {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+
+    let size = 44.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let center = rect.center();
+    let radius = size / 2.0 - 3.5;
+    painter.circle(
+        center,
+        radius,
+        Color32::TRANSPARENT,
+        egui::Stroke::new(3.0, theme::SURFACE_3),
+    );
+    let frac = fraction.clamp(0.0, 1.0);
+    if frac > 0.0 {
+        let segments = 48;
+        let mut prev = center + egui::vec2(0.0, -radius);
+        for i in 1..=segments {
+            let angle = -FRAC_PI_2 + TAU * frac * (i as f32) / (segments as f32);
+            let next = center + egui::vec2(angle.cos(), angle.sin()) * radius;
+            painter.line_segment([prev, next], egui::Stroke::new(3.0, theme::ACCENT));
+            prev = next;
+        }
+    }
+    painter.text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        format!("{seconds}s"),
+        egui::FontId::proportional(12.0),
+        theme::ACCENT,
+    );
+}
 
 /// State for an active camera scan session inside the egui UI.
 struct ScanUi {
@@ -83,6 +271,9 @@ impl Easy2FaApp {
 
 impl eframe::App for Easy2FaApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Keep the mobile UI on the same design tokens as the desktop app.
+        ctx.set_visuals(theme::visuals());
+
         // Repaint quickly while scanning for a smooth preview, otherwise twice
         // per second so countdowns stay accurate.
         let interval = if self.scan.is_some() {
@@ -101,6 +292,13 @@ impl eframe::App for Easy2FaApp {
                 .insert(egui::TextStyle::Small, egui::FontId::proportional(14.0));
         }
 
+        #[cfg(target_os = "android")]
+        {
+            // egui-winit only applies safe-area insets on iOS; on Android the
+            // app renders under the status bar, so leave room for it.
+            ui.add_space(28.0);
+        }
+
         egui::CentralPanel::default().show(ui, |ui| {
             if self.vault.is_none() {
                 self.draw_error_screen(ui);
@@ -116,12 +314,12 @@ impl Easy2FaApp {
         ui.vertical_centered(|ui| {
             ui.add_space(48.0);
             ui.label(RichText::new("easy2fa").size(32.0).strong());
-            ui.label("Cross-platform two-factor authenticator");
+            ui.label(RichText::new("AUTHENTICATOR").small().weak());
             ui.add_space(24.0);
             ui.label("Could not open vault");
             if let Some(error) = &self.error {
                 ui.add_space(8.0);
-                ui.colored_label(Color32::RED, error);
+                ui.colored_label(theme::DANGER, error);
             }
             ui.add_space(8.0);
             ui.label(
@@ -130,7 +328,7 @@ impl Easy2FaApp {
                     .weak(),
             );
             ui.add_space(12.0);
-            if ui.button("Retry").clicked() {
+            if primary_button("Retry").ui(ui).clicked() {
                 self.load_vault();
             }
         });
@@ -142,13 +340,14 @@ impl Easy2FaApp {
             return;
         }
 
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
         self.draw_toolbar(ui, narrow);
 
         if let Some(error) = self.error.clone() {
-            ui.colored_label(Color32::RED, error);
+            banner(ui, error, theme::DANGER, theme::danger_soft());
         }
         if let Some(notice) = self.notice.clone() {
-            ui.label(RichText::new(notice).color(Color32::LIGHT_BLUE));
+            banner(ui, notice, theme::ACCENT, theme::ACCENT_SOFT);
         }
 
         if self.show_add {
@@ -158,7 +357,9 @@ impl Easy2FaApp {
             self.draw_backup_dialog(ui, narrow);
         }
 
+        ui.add_space(2.0);
         ui.separator();
+        ui.add_space(6.0);
         let timestamp = now();
         let accounts = self
             .vault
@@ -177,269 +378,448 @@ impl Easy2FaApp {
             .collect();
 
         if visible.is_empty() {
-            ui.add_space(32.0);
-            ui.vertical_centered(|ui| {
-                ui.label(if accounts.is_empty() {
-                    "No accounts yet. Tap “Add account” or paste an otpauth:// URI."
-                } else {
-                    "No matching accounts"
-                });
-            });
+            self.draw_empty_state(ui, accounts.is_empty());
             return;
         }
 
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for account in visible {
-                let id = account.id.clone();
-                let code = account.otp.code(timestamp).ok();
-                let confirm = self.confirm_delete.as_deref() == Some(id.as_str());
+        egui::ScrollArea::vertical()
+            // Fill the screen width instead of shrinking to the widest card.
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 12.0;
+                for account in visible {
+                    let id = account.id.clone();
+                    let code = account.otp.code(timestamp).ok();
+                    let confirm = self.confirm_delete.as_deref() == Some(id.as_str());
 
-                egui::Frame::new()
-                    .inner_margin(10.0)
-                    .corner_radius(8.0)
-                    .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                    .show(ui, |ui| {
+                    card_frame().show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
                         if narrow {
-                            ui.horizontal(|ui| {
-                                ui.strong(&account.issuer);
-                                ui.label(&account.label);
-                            });
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} · {}",
-                                    account.kind_name(),
-                                    account.otp.algorithm.as_str()
-                                ))
-                                .small()
-                                .weak(),
-                            );
-                            if let Some(code) = &code {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(&code.value)
-                                            .size(28.0)
-                                            .monospace()
-                                            .strong()
-                                            .color(Color32::from_rgb(52, 199, 123)),
-                                    );
-                                    if let Some(remaining) = code.remaining {
-                                        let period = account.otp.kind.period().unwrap_or(30);
-                                        ui.add(
-                                            egui::ProgressBar::new(
-                                                remaining as f32 / period as f32,
-                                            )
-                                            .desired_width(60.0)
-                                            .text(format!("{remaining}s")),
-                                        );
-                                    }
-                                });
-                            }
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add_sized([80.0, 34.0], egui::Button::new("Copy"))
-                                    .clicked()
-                                {
-                                    self.copy_code(&id, ctx_clone(ui));
-                                }
-                                if confirm {
-                                    if ui.button("Confirm delete?").clicked() {
-                                        self.delete_account(&id);
-                                    }
-                                    if ui.button("Cancel").clicked() {
-                                        self.confirm_delete = None;
-                                    }
-                                } else if ui.button("Delete").clicked() {
-                                    self.confirm_delete = Some(id.clone());
-                                }
-                            });
+                            self.draw_card_narrow(ui, &account, &code, &id, confirm);
                         } else {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.set_min_width(220.0);
-                                    ui.strong(&account.issuer);
-                                    ui.label(&account.label);
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} · {} · {} digits",
-                                            account.kind_name(),
-                                            account.otp.algorithm.as_str(),
-                                            account.otp.digits
-                                        ))
-                                        .small()
-                                        .weak(),
-                                    );
-                                });
-                                if let Some(code) = &code {
-                                    ui.label(
-                                        RichText::new(&code.value)
-                                            .size(26.0)
-                                            .monospace()
-                                            .strong()
-                                            .color(Color32::from_rgb(52, 199, 123)),
-                                    );
-                                    if let Some(remaining) = code.remaining {
-                                        let period = account.otp.kind.period().unwrap_or(30);
-                                        ui.add(
-                                            egui::ProgressBar::new(
-                                                remaining as f32 / period as f32,
-                                            )
-                                            .desired_width(80.0)
-                                            .text(format!("{remaining}s")),
-                                        );
-                                    }
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if confirm {
-                                            if ui.button("Confirm?").clicked() {
-                                                self.delete_account(&id);
-                                            }
-                                            if ui.button("Cancel").clicked() {
-                                                self.confirm_delete = None;
-                                            }
-                                        } else {
-                                            if ui
-                                                .add_sized([70.0, 32.0], egui::Button::new("Copy"))
-                                                .clicked()
-                                            {
-                                                self.copy_code(&id, ctx_clone(ui));
-                                            }
-                                            if ui.button("✕").clicked() {
-                                                self.confirm_delete = Some(id.clone());
-                                            }
-                                        }
-                                    },
-                                );
-                            });
+                            self.draw_card_wide(ui, &account, &code, &id, confirm);
                         }
                     });
-                ui.add_space(4.0);
+                }
+                // Keep the last card clear of the Android navigation bar.
+                ui.add_space(32.0);
+            });
+    }
+
+    /// Phone layout: vertical card with a full-width copy action.
+    fn draw_card_narrow(
+        &mut self,
+        ui: &mut egui::Ui,
+        account: &easy2fa_core::Account,
+        code: &Option<easy2fa_core::OtpCode>,
+        id: &str,
+        confirm: bool,
+    ) {
+        ui.horizontal(|ui| {
+            let title = if account.issuer.is_empty() {
+                &account.label
+            } else {
+                &account.issuer
+            };
+            ui.label(RichText::new(title).size(17.0).strong().color(theme::TEXT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                kind_badge(ui, account.kind_name());
+            });
+        });
+
+        let meta = match (account.issuer.is_empty(), account.label.is_empty()) {
+            (false, false) => format!(
+                "{}  ·  {} · {} digits",
+                account.label,
+                account.otp.algorithm.as_str(),
+                account.otp.digits
+            ),
+            _ => format!(
+                "{} · {} digits",
+                account.otp.algorithm.as_str(),
+                account.otp.digits
+            ),
+        };
+        ui.label(RichText::new(meta).small().color(theme::TEXT_2));
+
+        ui.add_space(4.0);
+        match code {
+            Some(code) => {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&code.value)
+                            .size(34.0)
+                            .monospace()
+                            .strong()
+                            .color(theme::CODE),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(remaining) = code.remaining {
+                            let period = account.otp.kind.period().unwrap_or(30);
+                            countdown_ring(ui, remaining as f32 / period as f32, remaining);
+                        }
+                    });
+                });
+            }
+            None => {
+                ui.label(RichText::new("Code unavailable").small().weak());
+            }
+        }
+
+        ui.add_space(4.0);
+        if !confirm {
+            ui.horizontal(|ui| {
+                let gap = 8.0;
+                let delete_w = 44.0;
+                let copy_w = (ui.available_width() - gap - delete_w).max(0.0);
+                if ui
+                    .add_sized([copy_w, 42.0], primary_button("Copy code"))
+                    .clicked()
+                {
+                    self.copy_code(id, ctx_clone(ui));
+                }
+                if ui
+                    .add_sized([delete_w, 42.0], danger_soft_button("×"))
+                    .clicked()
+                {
+                    self.confirm_delete = Some(id.to_string());
+                }
+            });
+        } else {
+            ui.label(
+                RichText::new("Remove this account?")
+                    .small()
+                    .color(theme::DANGER),
+            );
+            ui.horizontal(|ui| {
+                let gap = 8.0;
+                let w = ((ui.available_width() - gap) / 2.0).max(0.0);
+                if ui
+                    .add_sized([w, 40.0], egui::Button::new("Cancel"))
+                    .clicked()
+                {
+                    self.confirm_delete = None;
+                }
+                if ui
+                    .add_sized([w, 40.0], danger_soft_button("Delete"))
+                    .clicked()
+                {
+                    self.delete_account(id);
+                }
+            });
+        }
+    }
+
+    /// Wide layout (tablets / desktop window): single-row card.
+    fn draw_card_wide(
+        &mut self,
+        ui: &mut egui::Ui,
+        account: &easy2fa_core::Account,
+        code: &Option<easy2fa_core::OtpCode>,
+        id: &str,
+        confirm: bool,
+    ) {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_min_width(200.0);
+                let title = if account.issuer.is_empty() {
+                    &account.label
+                } else {
+                    &account.issuer
+                };
+                ui.label(RichText::new(title).strong().color(theme::TEXT));
+                if !account.issuer.is_empty() && !account.label.is_empty() {
+                    ui.label(RichText::new(&account.label).color(theme::TEXT_2));
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {} digits",
+                        account.otp.algorithm.as_str(),
+                        account.otp.digits
+                    ))
+                    .small()
+                    .color(theme::TEXT_2),
+                );
+            });
+            kind_badge(ui, account.kind_name());
+            match code {
+                Some(code) => {
+                    ui.label(
+                        RichText::new(&code.value)
+                            .size(30.0)
+                            .monospace()
+                            .strong()
+                            .color(theme::CODE),
+                    );
+                    if let Some(remaining) = code.remaining {
+                        let period = account.otp.kind.period().unwrap_or(30);
+                        countdown_ring(ui, remaining as f32 / period as f32, remaining);
+                    }
+                }
+                None => {
+                    ui.label(RichText::new("—").small().weak());
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if confirm {
+                    if ui
+                        .add_sized([72.0, 34.0], danger_soft_button("Delete"))
+                        .clicked()
+                    {
+                        self.delete_account(id);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_delete = None;
+                    }
+                } else {
+                    if ui.add_sized([70.0, 34.0], primary_button("Copy")).clicked() {
+                        self.copy_code(id, ctx_clone(ui));
+                    }
+                    if ui.button(RichText::new("×").color(theme::DANGER)).clicked() {
+                        self.confirm_delete = Some(id.to_string());
+                    }
+                }
+            });
+        });
+    }
+
+    fn draw_empty_state(&mut self, ui: &mut egui::Ui, vault_empty: bool) {
+        ui.add_space(64.0);
+        ui.vertical_centered(|ui| {
+            if vault_empty {
+                ui.label(
+                    RichText::new("No accounts yet")
+                        .size(20.0)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Add an account to start generating codes.")
+                        .small()
+                        .weak(),
+                );
+                ui.add_space(20.0);
+                let w = ui.available_width().min(320.0);
+                if ui
+                    .add_sized([w, 44.0], primary_button("+ Add your first account"))
+                    .clicked()
+                {
+                    self.show_add = true;
+                }
+            } else {
+                ui.label(
+                    RichText::new("No matching accounts")
+                        .size(18.0)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new("Try a different search.").small().weak());
             }
         });
     }
 
     fn draw_toolbar(&mut self, ui: &mut egui::Ui, narrow: bool) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("easy2fa").size(20.0).strong());
-            if narrow {
-                if ui.button("Scan QR").clicked() {
-                    self.start_scan();
-                }
-                if ui.button("Add").clicked() {
+        if narrow {
+            // Row 1: brand + backup.
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("easy2fa")
+                        .size(22.0)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+                ui.label(
+                    RichText::new("AUTHENTICATOR")
+                        .size(11.0)
+                        .color(theme::MUTED),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(egui::Button::new(RichText::new("Backup").small()))
+                        .clicked()
+                    {
+                        self.show_backup = !self.show_backup;
+                    }
+                });
+            });
+            // Row 2: full-width search.
+            let search_w = ui.available_width();
+            ui.add_sized(
+                [search_w, 38.0],
+                TextEdit::singleline(&mut self.search).hint_text("Search accounts"),
+            );
+            // Row 3: primary add + scan.
+            ui.horizontal(|ui| {
+                let gap = 10.0;
+                let total = ui.available_width();
+                let scan_w = (total * 0.38).clamp(120.0, 220.0);
+                let add_w = (total - scan_w - gap).max(0.0);
+                if ui
+                    .add_sized([add_w, 44.0], primary_button("+ Add account"))
+                    .clicked()
+                {
                     self.show_add = !self.show_add;
                 }
-            } else {
+                if ui
+                    .add_sized(
+                        [scan_w, 44.0],
+                        egui::Button::new(RichText::new("Scan QR").small()),
+                    )
+                    .clicked()
+                {
+                    self.start_scan();
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("easy2fa")
+                        .size(20.0)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+                ui.label(RichText::new("AUTHENTICATOR").small().weak());
                 ui.add_space(12.0);
-                ui.label("Search");
-                ui.add(
-                    TextEdit::singleline(&mut self.search)
-                        .hint_text("Filter accounts")
-                        .desired_width(180.0),
+                let search_w = (ui.available_width() * 0.4).clamp(160.0, 360.0);
+                ui.add_sized(
+                    [search_w, 32.0],
+                    TextEdit::singleline(&mut self.search).hint_text("Search accounts"),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Backup").clicked() {
                         self.show_backup = !self.show_backup;
                     }
-                    if ui.button("＋ Add account").clicked() {
+                    if primary_button("+ Add account").ui(ui).clicked() {
                         self.show_add = !self.show_add;
                     }
                     if ui.button("Scan QR").clicked() {
                         self.start_scan();
                     }
                 });
-            }
-        });
-        if narrow {
-            ui.horizontal(|ui| {
-                ui.add(
-                    TextEdit::singleline(&mut self.search)
-                        .hint_text("Search")
-                        .desired_width(ui.available_width() - 60.0),
-                );
-                if ui.button("Backup").clicked() {
-                    self.show_backup = !self.show_backup;
-                }
             });
         }
     }
 
     fn draw_add_dialog(&mut self, ui: &mut egui::Ui, narrow: bool) {
-        ui.group(|ui| {
-            ui.strong("Add account");
-            ui.label("Paste an otpauth:// or steam:// URI:");
-            let width = if narrow { ui.available_width() } else { 420.0 };
-            let response = ui.add(
-                TextEdit::multiline(&mut self.uri_input)
-                    .hint_text("otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
-                    .desired_width(width)
-                    .desired_rows(2),
+        card_frame().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(
+                RichText::new("Add account")
+                    .size(17.0)
+                    .strong()
+                    .color(theme::TEXT),
             );
-            ui.horizontal(|ui| {
-                if ui
-                    .add_sized([90.0, 32.0], egui::Button::new("Add"))
-                    .clicked()
-                    || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                {
-                    let text = self.uri_input.clone();
-                    if let Some(vault) = self.vault.as_mut() {
-                        match vault.import_uris(&text) {
-                            Ok(count) => {
-                                self.persist();
-                                self.set_notice(format!("Added {count} account(s)"));
-                                self.uri_input.clear();
-                                self.show_add = false;
+            ui.label(
+                RichText::new("Paste an otpauth:// or steam:// URI")
+                    .small()
+                    .weak(),
+            );
+            // Multiline edits grow to fill all available height, so pin the
+            // input to a small fixed-height box to keep the dialog compact.
+            let input_w = if narrow { ui.available_width() } else { 460.0 };
+            let response = ui
+                .allocate_ui(egui::vec2(input_w, 76.0), |ui| {
+                    ui.add(
+                        TextEdit::multiline(&mut self.uri_input)
+                            .hint_text(
+                                "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+                            )
+                            .desired_width(input_w),
+                    )
+                })
+                .inner;
+            ui.add_space(2.0);
+            // `with_layout` scopes take all remaining vertical space, so pin
+            // the button row to a fixed height to keep the dialog compact.
+            let row_w = ui.available_width();
+            ui.allocate_ui(egui::vec2(row_w, 38.0), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut add_clicked =
+                        ui.add_sized([96.0, 38.0], primary_button("Add")).clicked();
+                    if ui.add(egui::Button::new("Cancel")).clicked() {
+                        self.show_add = false;
+                        self.uri_input.clear();
+                    }
+                    if !add_clicked {
+                        add_clicked =
+                            response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    }
+                    if add_clicked {
+                        let text = self.uri_input.clone();
+                        if let Some(vault) = self.vault.as_mut() {
+                            match vault.import_uris(&text) {
+                                Ok(count) => {
+                                    self.persist();
+                                    self.set_notice(format!("Added {count} account(s)"));
+                                    self.uri_input.clear();
+                                    self.show_add = false;
+                                }
+                                Err(err) => self.error = Some(err.to_string()),
                             }
-                            Err(err) => self.error = Some(err.to_string()),
                         }
                     }
-                }
-                if ui.button("Cancel").clicked() {
-                    self.show_add = false;
-                    self.uri_input.clear();
-                }
+                });
             });
         });
     }
 
     fn draw_backup_dialog(&mut self, ui: &mut egui::Ui, narrow: bool) {
-        ui.group(|ui| {
-            ui.strong("Backup & restore (otpauth:// URIs)");
-            ui.label("These URIs contain unencrypted secrets — keep them safe.");
-            let width = if narrow { ui.available_width() } else { 500.0 };
+        card_frame().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(
+                RichText::new("Backup & restore")
+                    .size(17.0)
+                    .strong()
+                    .color(theme::TEXT),
+            );
+            ui.label(
+                RichText::new(
+                    "These otpauth:// URIs contain unencrypted secrets — keep them safe.",
+                )
+                .small()
+                .weak(),
+            );
             if self.backup_text.is_empty()
                 && let Some(vault) = &self.vault
                 && let Ok(uris) = vault.export_uris()
             {
                 self.backup_text = uris.join("\n");
             }
-            ui.add(
-                TextEdit::multiline(&mut self.backup_text)
-                    .desired_width(width)
-                    .desired_rows(4),
-            );
-            ui.horizontal(|ui| {
-                if ui.button("Copy all").clicked() {
-                    ui.ctx().copy_text(self.backup_text.clone());
-                    self.set_notice("Backup URIs copied to clipboard");
-                }
-                if ui.button("Import pasted URIs").clicked() {
-                    let text = self.backup_text.clone();
-                    if let Some(vault) = self.vault.as_mut() {
-                        match vault.import_uris(&text) {
-                            Ok(count) => {
-                                self.persist();
-                                self.set_notice(format!("Imported {count} account(s)"));
-                                self.backup_text.clear();
+            let backup_w = if narrow { ui.available_width() } else { 500.0 };
+            ui.allocate_ui(egui::vec2(backup_w, 108.0), |ui| {
+                ui.add(TextEdit::multiline(&mut self.backup_text).desired_width(backup_w));
+            });
+            ui.add_space(2.0);
+            let row_w = ui.available_width();
+            ui.allocate_ui(egui::vec2(row_w, 38.0), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let import_clicked = ui
+                        .add_sized([150.0, 38.0], primary_button("Import pasted URIs"))
+                        .clicked();
+                    if ui.add(egui::Button::new("Copy all")).clicked() {
+                        ui.ctx().copy_text(self.backup_text.clone());
+                        self.set_notice("Backup URIs copied to clipboard");
+                    }
+                    if ui.add(egui::Button::new("Close")).clicked() {
+                        self.show_backup = false;
+                        self.backup_text.clear();
+                    }
+                    if import_clicked {
+                        let text = self.backup_text.clone();
+                        if let Some(vault) = self.vault.as_mut() {
+                            match vault.import_uris(&text) {
+                                Ok(count) => {
+                                    self.persist();
+                                    self.set_notice(format!("Imported {count} account(s)"));
+                                    self.backup_text.clear();
+                                }
+                                Err(err) => self.error = Some(err.to_string()),
                             }
-                            Err(err) => self.error = Some(err.to_string()),
                         }
                     }
-                }
-                if ui.button("Close").clicked() {
-                    self.show_backup = false;
-                    self.backup_text.clear();
-                }
+                });
             });
         });
     }
@@ -661,7 +1041,7 @@ impl Easy2FaApp {
                     0.0,
                     dim,
                 );
-                let corner_stroke = egui::Stroke::new(3.0, Color32::WHITE);
+                let corner_stroke = egui::Stroke::new(3.0, theme::ACCENT);
                 let corner_len = (side * 0.14).clamp(14.0, 30.0);
                 let corners = [
                     (scan_rect.left_top(), 1.0, 1.0),
@@ -686,7 +1066,7 @@ impl Easy2FaApp {
                         egui::pos2(scan_rect.min.x + 8.0, sweep_y),
                         egui::pos2(scan_rect.max.x - 8.0, sweep_y),
                     ],
-                    egui::Stroke::new(2.0, Color32::from_rgb(94, 234, 212)),
+                    egui::Stroke::new(2.0, theme::ACCENT_STRONG),
                 );
             } else {
                 painter.text(
@@ -709,7 +1089,7 @@ impl Easy2FaApp {
                 if ui
                     .add_sized(
                         [ui.available_width().min(280.0), 40.0],
-                        egui::Button::new("Allow camera access"),
+                        primary_button("Allow camera access"),
                     )
                     .clicked()
                 {
@@ -727,9 +1107,9 @@ impl Easy2FaApp {
                 ui.label("Point the camera at a QR code.");
             }
             ScanStatus::Failed(message) => {
-                ui.colored_label(Color32::from_rgb(220, 70, 70), message);
+                ui.colored_label(theme::DANGER, message);
                 if ui
-                    .add_sized([120.0, 36.0], egui::Button::new("Try again"))
+                    .add_sized([120.0, 36.0], primary_button("Try again"))
                     .clicked()
                 {
                     retry_clicked = true;
@@ -738,7 +1118,7 @@ impl Easy2FaApp {
         }
         if let Some(error) = &scan_error {
             ui.add_space(6.0);
-            ui.colored_label(Color32::from_rgb(240, 130, 70), error);
+            banner(ui, error.clone(), theme::WARN, theme::warn_soft());
         }
 
         if allow_clicked {
