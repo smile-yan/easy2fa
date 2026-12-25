@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -17,8 +17,8 @@ repository = "https://github.com/smile-yan/easy2fa"
 description = "Cross-platform 2FA authenticator (TOTP / HOTP / Steam) with a local vault"
 
 [workspace.dependencies]
-easy2fa-core = { path = "crates/easy2fa-core", version = "0.1.1" }
-easy2fa-scan = { path = "crates/easy2fa-scan", version = "0.1.1" }
+easy2fa-core = { path = "crates/easy2fa-core", version = "0.1.2" }
+easy2fa-scan = { path = "crates/easy2fa-scan", version = "0.1.2" }
 getrandom = "0.3"
 hmac = "0.12"
 sha1 = "0.10"
