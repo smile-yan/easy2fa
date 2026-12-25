@@ -6,9 +6,16 @@ rust-version.workspace = true
 license.workspace = true
 description = "Cross-platform egui GUI for easy2fa (macOS / Linux / Windows / Android / iOS)"
 
+[lib]
+# On Android this is loaded by NativeActivity as libeasy2fa_app.so.
+name = "easy2fa_app"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
 [[bin]]
 name = "easy2fa-app"
 path = "src/main.rs"
+required-features = ["desktop"]
 
 [dependencies]
 easy2fa-core.workspace = true
@@ -16,6 +23,8 @@ eframe = { version = "0.38", default-features = false, features = ["default_font
 winit = "0.30.13"
 
 [features]
+default = ["desktop"]
+desktop = []
 android = ["eframe/android-native-activity"]
 
 # Desktop uses the lightweight OpenGL (glow) renderer.

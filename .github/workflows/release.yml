@@ -16,33 +16,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+  macos-dmg:
+    name: macOS DMG (${{ matrix.arch }})
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: aarch64-apple-darwin
-            os: macos-15-intel
-            gui: true
+            arch: arm64
           - target: x86_64-apple-darwin
-            os: macos-15-intel
-            gui: true
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
-            gui: true
-          - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
-            gui: false
-            musl: true
-          - target: aarch64-unknown-linux-musl
-            os: ubuntu-latest
-            gui: false
-            musl: true
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            gui: true
+            arch: x86_64
     steps:
       - uses: actions/checkout@v7
 
@@ -55,82 +39,253 @@ jobs:
           workspaces: . -> target
           key: ${{ matrix.target }}
 
-      - name: Install Linux GUI dependencies
-        if: runner.os == 'Linux' && matrix.gui
+      - name: Build binaries
+        run: cargo build --release --locked --target ${{ matrix.target }} -p easy2fa -p easy2fa-app
+
+      - name: Package DMG
+        run: ./scripts/package-macos-dmg.sh ${{ matrix.target }} ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  linux-deb:
+    name: Linux DEB (x86_64)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: linux-gnu
+
+      - name: Install GUI build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
             libxrandr-dev libxi-dev libgl1-mesa-dev pkg-config
 
-      - name: Build
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          GUI: ${{ matrix.gui }}
-          MUSL: ${{ matrix.musl }}
-        run: |
-          set -euo pipefail
-          packages=(-p easy2fa)
-          if [ "$GUI" = "true" ]; then
-            packages+=(-p easy2fa-app)
-          fi
-          if [ "$MUSL" = "true" ]; then
-            export RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes"
-          fi
-          cargo build --release --locked --target "$TARGET" "${packages[@]}"
+      - name: Build binaries
+        run: cargo build --release --locked -p easy2fa -p easy2fa-app
 
-      - name: Package
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          GUI: ${{ matrix.gui }}
-        run: |
-          set -euo pipefail
-          pkg="easy2fa-${TARGET}"
-          mkdir -p "dist/${pkg}"
-
-          case "$TARGET" in
-            *windows*)
-              cp "target/${TARGET}/release/easy2fa.exe" "dist/${pkg}/"
-              if [ "$GUI" = "true" ]; then
-                cp "target/${TARGET}/release/easy2fa-app.exe" "dist/${pkg}/"
-              fi
-              ;;
-            *)
-              cp "target/${TARGET}/release/easy2fa" "dist/${pkg}/"
-              if [ "$GUI" = "true" ]; then
-                cp "target/${TARGET}/release/easy2fa-app" "dist/${pkg}/"
-              fi
-              ;;
-          esac
-
-          mkdir -p artifacts
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            # GNU tar on the Windows runner ignores -a and writes a plain tar,
-            # so use 7-Zip (preinstalled on windows-latest) for a real zip.
-            (cd dist && 7z a -tzip "../artifacts/${pkg}.zip" "${pkg}" > /dev/null)
-          else
-            tar -C dist -czf "artifacts/${pkg}.tar.gz" "${pkg}"
-          fi
-          ls -l artifacts/
+      - name: Package DEB
+        run: ./scripts/package-linux-deb.sh
 
       - uses: actions/upload-artifact@v7
         with:
-          name: easy2fa-${{ matrix.target }}
-          path: artifacts/*
+          name: easy2fa-linux-deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  linux-musl:
+    name: Static CLI (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: x86_64
+          - target: aarch64-unknown-linux-musl
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ${{ matrix.target }}
+
+      - name: Build static CLI
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes" \
+            cargo build --release --locked --target "$TARGET" -p easy2fa
+
+      - name: Package tarball
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          pkg="easy2fa-${version}-linux-${ARCH}-musl"
+          mkdir -p "dist/${pkg}"
+          cp "target/${TARGET}/release/easy2fa" "dist/${pkg}/"
+          tar -C dist -czf "dist/${pkg}.tar.gz" "${pkg}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-linux-${{ matrix.arch }}-musl
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows-setup:
+    name: Windows Setup (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: x86_64-pc-windows-msvc
+
+      - name: Build binaries
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p easy2fa -p easy2fa-app
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          makensis="/c/Program Files (x86)/NSIS/makensis.exe"
+          if [ ! -x "$makensis" ]; then
+            makensis="$(command -v makensis)"
+          fi
+          "$makensis" "/DVERSION=${version}" "/DOUTDIR=dist" packaging/windows/easy2fa.nsi
+          ls -l dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-windows-setup
+          path: dist/*setup.exe
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: android
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Prepare Android SDK / NDK
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          ndk="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            echo "$ANDROID_KEYSTORE_PATH" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          fi
+          ./scripts/build-android-apk.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS IPA
+    runs-on: macos-15-intel
+    env:
+      # Optional: configure these repository secrets to produce a signed IPA.
+      IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+      IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ios
+
+      - name: Set up iOS signing (optional)
+        if: env.IOS_CERT_P12_BASE64 != ''
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          echo "$IOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/"/ {print $2; exit}')"
+          echo "IOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "IOS_PROVISIONING_PROFILE=$RUNNER_TEMP/profile.mobileprovision" >> "$GITHUB_ENV"
+
+      - name: Build IPA
+        run: ./scripts/build-ios-ipa.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-ios-ipa
+          path: dist/*.ipa
           if-no-files-found: error
 
   publish:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [macos-dmg, linux-deb, linux-musl, windows-setup, android, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh artifacts/
 
       - name: Create release
         uses: softprops/action-gh-release@v3

@@ -83,23 +83,41 @@ mobile/android/   无 Java 代码的 NativeActivity Gradle 工程
 scripts/          桌面多架构与移动端构建脚本
 ```
 
-## 构建移动端与多架构发行包
+## 打包安装包
 
 ```bash
-# 桌面多架构（macOS arm64/x86_64、Linux musl 静态、Windows GNU），输出到 dist/
-./scripts/build-release.sh
-
-# Android（需要 Android Studio 安装 NDK，并设置 ANDROID_NDK_HOME）
+# Android APK（universal，含 arm64-v8a / armeabi-v7a / x86_64）
+# 需要 JDK 17+、Android SDK（ANDROID_HOME）与 NDK（ANDROID_NDK_HOME）
 cargo install cargo-ndk
+export ANDROID_HOME="$HOME/Library/Android/sdk"
 export ANDROID_NDK_HOME="$HOME/Library/Android/sdk/ndk/<version>"
-./scripts/build-android.sh
-# 然后用 Android Studio 打开 mobile/android 构建 APK
+./scripts/build-android-apk.sh                # -> dist/easy2fa-<version>-android.apk
 
-# iOS（需要 macOS + Xcode）
-cargo install cargo-xcode
-./scripts/build-ios.sh
-# 在生成的 Xcode 工程中配置签名 Team 后运行
+# iOS IPA（需要 macOS + Xcode 与 aarch64-apple-ios 目标）
+rustup target add aarch64-apple-ios
+./scripts/build-ios-ipa.sh                    # -> dist/easy2fa-<version>-ios-unsigned.ipa
+# 若设置 IOS_SIGN_IDENTITY / IOS_PROVISIONING_PROFILE / IOS_TEAM_ID，则产出已签名 .ipa
+
+# 桌面安装包（需先 cargo build --release）
+./scripts/package-macos-dmg.sh aarch64-apple-darwin arm64  # -> dist/easy2fa-<version>-macos-arm64.dmg
+./scripts/package-linux-deb.sh                             # -> dist/easy2fa_<version>_amd64.deb
+makensis /DVERSION=<version> /DOUTDIR=dist packaging/windows/easy2fa.nsi  # -> Windows setup.exe
+
+# 旧的多架构二进制收集脚本（输出普通可执行文件到 dist/）
+./scripts/build-release.sh
 ```
+
+### 安装包说明
+
+| 平台 | 产物 | 安装 / 使用方式 |
+| --- | --- | --- |
+| Android | `easy2fa-<ver>-android.apk` | 直接侧载安装。默认以 Android debug 密钥签名；在仓库配置 `ANDROID_KEYSTORE_PATH`（base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后改用正式密钥 |
+| iOS | `easy2fa-<ver>-ios-unsigned.ipa` / `easy2fa-<ver>-ios.ipa` | 未签名 IPA 内含完整 `easy2fa.app`，需用 Xcode / Sideloadly / AltStore 以开发者证书重签；配置 `IOS_CERT_P12_BASE64`、`IOS_CERT_PASSWORD`、`IOS_PROVISIONING_PROFILE_BASE64`、`IOS_TEAM_ID` 后 Release 流程直接产出已签名 IPA |
+| macOS | `easy2fa-<ver>-macos-arm64.dmg` / `-macos-x86_64.dmg` | 挂载 DMG 后将 `easy2fa.app` 拖入 Applications（ad-hoc 签名，未做 Apple 公证） |
+| Linux | `easy2fa_<ver>_amd64.deb` | `sudo apt install ./easy2fa_<ver>_amd64.deb`；另提供 x86_64 / aarch64 静态 CLI tar.gz |
+| Windows | `easy2fa-<ver>-windows-x64-setup.exe` | NSIS 安装向导，安装 CLI + GUI、开始菜单与桌面快捷方式 |
+
+> 鸿蒙（HarmonyOS NEXT）不在当前支持范围内：它不使用 APK，需要基于 DevEco Studio / hvigor 与 ArkTS 或 OpenHarmony NDK 另行开发应用，并由华为开发者证书签名，现有 egui/winit 代码无法直接打包为 `.hap`。
 
 ## 测试
 
@@ -110,6 +128,6 @@ cargo clippy --workspace --all-targets
 
 ## 持续集成与发布
 
-- **CI**（`.github/workflows/ci.yml`）：推送到 `main` 或提交 PR 时运行，包括 `cargo fmt --check`、Ubuntu / macOS / Windows 三平台的 `clippy -D warnings` 与 `cargo test --workspace`，以及 Linux musl 静态 CLI 构建。
-- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签时自动构建并发布 GitHub Release，产物覆盖 macOS arm64/x86_64、Linux x86_64 (glibc) 与 x86_64/aarch64 (musl 静态)、Windows x86_64。
+- **CI**（`.github/workflows/ci.yml`）：推送到 `main` 或提交 PR 时运行，包括 `cargo fmt --check`、Ubuntu / macOS / Windows 三平台的 `clippy -D warnings` 与 `cargo test --workspace`、Linux musl 静态 CLI 构建，以及 Android APK 与 iOS IPA 的构建和校验。
+- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签时自动构建并发布 GitHub Release，产物为各平台安装包：Android APK、iOS IPA、macOS DMG（arm64 / x86_64）、Linux DEB、Windows setup.exe，以及 Linux musl 静态 CLI tar.gz。
 - 也可在 GitHub 的 Actions 页面手动触发上述工作流。

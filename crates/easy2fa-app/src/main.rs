@@ -1,4 +1,5 @@
-//! Native entry points for macOS / Linux / Windows / Android / iOS.
+//! Desktop entry point for macOS / Linux / Windows / iOS.
+//! (Android uses the `android_main` entry in `lib.rs`.)
 
 mod app;
 
@@ -33,7 +34,6 @@ fn desktop_vault_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(file))
 }
 
-#[cfg(not(target_os = "android"))]
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -46,25 +46,4 @@ fn main() -> eframe::Result {
         options,
         Box::new(|_cc| Ok(Box::new(Easy2FaApp::new(desktop_vault_path())))),
     )
-}
-
-/// Android NativeActivity entry point.
-///
-/// Build with `--no-default-features --features android` for `aarch64-linux-android`.
-#[cfg(target_os = "android")]
-#[no_mangle]
-fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    let path = app
-        .internal_data_path()
-        .map(|dir| dir.join(easy2fa_core::DEFAULT_VAULT_FILE))
-        .unwrap_or_else(|_| PathBuf::from(easy2fa_core::DEFAULT_VAULT_FILE));
-    let options = eframe::NativeOptions {
-        android_app: Some(app),
-        ..Default::default()
-    };
-    let _ = eframe::run_native(
-        "easy2fa",
-        options,
-        Box::new(|_cc| Ok(Box::new(Easy2FaApp::new(path)))),
-    );
 }

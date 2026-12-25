@@ -60,7 +60,7 @@ jobs:
         run: cargo test --workspace
 
   build-cli:
-    name: Build CLI (${{ matrix.target }})
+    name: Static CLI (${{ matrix.target }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -92,3 +92,85 @@ jobs:
         run: |
           file "target/${{ matrix.target }}/release/easy2fa"
           "target/${{ matrix.target }}/release/easy2fa" --version
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: android
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Prepare Android SDK / NDK
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          ndk="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: ./scripts/build-android-apk.sh
+
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          apk="$(ls dist/*.apk | head -1)"
+          file "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          unzip -l "$apk" | grep 'lib/'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS IPA
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: ios
+
+      - name: Build IPA
+        run: ./scripts/build-ios-ipa.sh
+
+      - name: Verify IPA
+        run: |
+          set -euo pipefail
+          ipa="$(ls dist/*.ipa | head -1)"
+          unzip -l "$ipa"
+          unzip -p "$ipa" 'Payload/*.app/Info.plist' | plutil -lint -
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy2fa-ios-ipa
+          path: dist/*.ipa
+          if-no-files-found: error
