@@ -9,7 +9,7 @@ use rqrr::PreparedImage;
 pub fn rgb_to_gray(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
     let pixels = width as usize * height as usize;
     let mut gray = Vec::with_capacity(pixels);
-    for px in rgb.chunks_exact(3).take(pixels) {
+    for px in rgb.as_chunks::<3>().0.iter().take(pixels) {
         let luma = (77 * u32::from(px[0]) + 150 * u32::from(px[1]) + 29 * u32::from(px[2])) >> 8;
         gray.push(luma as u8);
     }

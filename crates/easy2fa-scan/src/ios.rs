@@ -289,7 +289,7 @@ fn frame_from_sample_buffer(sample: &CMSampleBuffer) -> Option<Frame> {
     for y in 0..height {
         let row = unsafe { std::slice::from_raw_parts(base.add(y * bytes_per_row), width * 4) };
         let dst_row = y * width * 3;
-        for (x, px) in row.chunks_exact(4).enumerate() {
+        for (x, px) in row.as_chunks::<4>().0.iter().enumerate() {
             let dst = dst_row + x * 3;
             rgb[dst] = px[2];
             rgb[dst + 1] = px[1];
