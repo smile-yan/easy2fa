@@ -30,6 +30,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Fail fast (before any expensive build) if the pushed tag does not match
+      # the version baked into the packages. Artifact names and embedded app
+      # versions come from Cargo.toml / tauri.conf.json, not from the tag.
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tauri_version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' src-tauri/tauri.conf.json)"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag v${tag_version} != Cargo.toml version ${pkg_version}." \
+              "Bump [workspace.package].version to ${tag_version} (and workspace dependency pins) before tagging."
+            exit 1
+          fi
+          if [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::Tag v${tag_version} != src-tauri/tauri.conf.json version ${tauri_version}." \
+              "Keep tauri.conf.json in sync with the Cargo.toml version before tagging."
+            exit 1
+          fi
+          echo "Tag v${tag_version} matches package version ${pkg_version}."
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -56,6 +79,29 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+
+      # Fail fast (before any expensive build) if the pushed tag does not match
+      # the version baked into the packages. Artifact names and embedded app
+      # versions come from Cargo.toml / tauri.conf.json, not from the tag.
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tauri_version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' src-tauri/tauri.conf.json)"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag v${tag_version} != Cargo.toml version ${pkg_version}." \
+              "Bump [workspace.package].version to ${tag_version} (and workspace dependency pins) before tagging."
+            exit 1
+          fi
+          if [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::Tag v${tag_version} != src-tauri/tauri.conf.json version ${tauri_version}." \
+              "Keep tauri.conf.json in sync with the Cargo.toml version before tagging."
+            exit 1
+          fi
+          echo "Tag v${tag_version} matches package version ${pkg_version}."
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -99,6 +145,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Fail fast (before any expensive build) if the pushed tag does not match
+      # the version baked into the packages. Artifact names and embedded app
+      # versions come from Cargo.toml / tauri.conf.json, not from the tag.
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tauri_version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' src-tauri/tauri.conf.json)"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag v${tag_version} != Cargo.toml version ${pkg_version}." \
+              "Bump [workspace.package].version to ${tag_version} (and workspace dependency pins) before tagging."
+            exit 1
+          fi
+          if [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::Tag v${tag_version} != src-tauri/tauri.conf.json version ${tauri_version}." \
+              "Keep tauri.conf.json in sync with the Cargo.toml version before tagging."
+            exit 1
+          fi
+          echo "Tag v${tag_version} matches package version ${pkg_version}."
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -138,6 +207,29 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Fail fast (before any expensive build) if the pushed tag does not match
+      # the version baked into the packages. Artifact names and embedded app
+      # versions come from Cargo.toml / tauri.conf.json, not from the tag.
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tauri_version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' src-tauri/tauri.conf.json)"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag v${tag_version} != Cargo.toml version ${pkg_version}." \
+              "Bump [workspace.package].version to ${tag_version} (and workspace dependency pins) before tagging."
+            exit 1
+          fi
+          if [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::Tag v${tag_version} != src-tauri/tauri.conf.json version ${tauri_version}." \
+              "Keep tauri.conf.json in sync with the Cargo.toml version before tagging."
+            exit 1
+          fi
+          echo "Tag v${tag_version} matches package version ${pkg_version}."
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -182,6 +274,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Fail fast (before any expensive build) if the pushed tag does not match
+      # the version baked into the packages. Artifact names and embedded app
+      # versions come from Cargo.toml / tauri.conf.json, not from the tag.
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tauri_version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' src-tauri/tauri.conf.json)"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag v${tag_version} != Cargo.toml version ${pkg_version}." \
+              "Bump [workspace.package].version to ${tag_version} (and workspace dependency pins) before tagging."
+            exit 1
+          fi
+          if [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::Tag v${tag_version} != src-tauri/tauri.conf.json version ${tauri_version}." \
+              "Keep tauri.conf.json in sync with the Cargo.toml version before tagging."
+            exit 1
+          fi
+          echo "Tag v${tag_version} matches package version ${pkg_version}."
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -246,6 +361,29 @@ jobs:
       IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
     steps:
       - uses: actions/checkout@v7
+
+      # Fail fast (before any expensive build) if the pushed tag does not match
+      # the version baked into the packages. Artifact names and embedded app
+      # versions come from Cargo.toml / tauri.conf.json, not from the tag.
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          tauri_version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' src-tauri/tauri.conf.json)"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag v${tag_version} != Cargo.toml version ${pkg_version}." \
+              "Bump [workspace.package].version to ${tag_version} (and workspace dependency pins) before tagging."
+            exit 1
+          fi
+          if [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::Tag v${tag_version} != src-tauri/tauri.conf.json version ${tauri_version}." \
+              "Keep tauri.conf.json in sync with the Cargo.toml version before tagging."
+            exit 1
+          fi
+          echo "Tag v${tag_version} matches package version ${pkg_version}."
 
       - uses: dtolnay/rust-toolchain@stable
         with:
