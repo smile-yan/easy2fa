@@ -102,6 +102,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100%;
@@ -180,6 +184,10 @@ button {
   grid-template-columns: 274px minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
+  /* Keep the UI clear of the status bar / notch / gesture bar in mobile webviews. */
+  padding-top: env(safe-area-inset-top, 0);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  box-sizing: border-box;
 }
 
 .sidebar {
@@ -1664,8 +1672,13 @@ select:disabled {
 
 @media (max-width: 860px) {
   .app {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .sidebar,
+  .main {
+    min-width: 0;
   }
 
   .sidebar {
@@ -1745,6 +1758,31 @@ select:disabled {
 }
 
 @media (max-width: 560px) {
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .search {
+    max-width: none;
+    flex: 1 1 160px;
+  }
+
+  .search kbd {
+    display: none;
+  }
+
+  .topbar-actions .btn-label {
+    display: none;
+  }
+
   .field-row,
   .field-row.three {
     grid-template-columns: 1fr;

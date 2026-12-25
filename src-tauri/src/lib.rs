@@ -1,4 +1,4 @@
-//! easy2fa desktop GUI (Tauri 2).
+//! easy2fa desktop + mobile GUI (Tauri 2).
 //!
 //! All vault access stays in Rust; the web frontend receives only account
 //! metadata and freshly generated codes over Tauri commands. Secrets never
@@ -7,19 +7,24 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
+#[cfg(not(mobile))]
 use arboard::Clipboard;
+#[cfg(not(mobile))]
 use base64::Engine as _;
 use easy2fa_core::{Account, Algorithm, OtpConfig, OtpKind, Secret, Vault, build_uri, now};
+#[cfg(not(mobile))]
 use easy2fa_scan::{ScanStatus, Scanner};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 
 /// Shared application state guarded by a mutex.
 pub struct AppState {
     vault_path: PathBuf,
     vault: Option<Vault>,
     error: Option<String>,
+    #[cfg(not(mobile))]
     scanner: Option<Scanner>,
+    #[cfg(not(mobile))]
     scan_seen: usize,
 }
 
@@ -29,7 +34,9 @@ impl AppState {
             vault_path,
             vault: None,
             error: None,
+            #[cfg(not(mobile))]
             scanner: None,
+            #[cfg(not(mobile))]
             scan_seen: 0,
         };
         state.reload();
@@ -328,6 +335,7 @@ fn account_uri(state: SharedState<'_>, id: String) -> Result<String, String> {
 }
 
 /// A camera available for QR scanning on the desktop.
+#[cfg(not(mobile))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanCamera {
@@ -336,6 +344,7 @@ pub struct ScanCamera {
 }
 
 /// Result of polling a live desktop scan session.
+#[cfg(not(mobile))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanPoll {
@@ -349,6 +358,7 @@ pub struct ScanPoll {
     error: Option<String>,
 }
 
+#[cfg(not(mobile))]
 impl ScanPoll {
     fn stopped() -> Self {
         Self {
@@ -364,6 +374,7 @@ impl ScanPoll {
     }
 }
 
+#[cfg(not(mobile))]
 struct ScanImportOutcome {
     added_names: Vec<String>,
     rejected: Option<String>,
@@ -371,6 +382,7 @@ struct ScanImportOutcome {
 
 /// Import QR payloads straight into the vault. The scanned URI (which contains
 /// the shared secret) never crosses the IPC boundary back to the WebView.
+#[cfg(not(mobile))]
 fn import_scanned_payloads(vault: &mut Vault, payloads: &[String]) -> ScanImportOutcome {
     let mut added_names = Vec::new();
     let mut rejected = None;
@@ -406,6 +418,7 @@ fn import_scanned_payloads(vault: &mut Vault, payloads: &[String]) -> ScanImport
 }
 
 /// List cameras that can be opened for QR scanning.
+#[cfg(not(mobile))]
 #[tauri::command]
 fn scan_cameras() -> Vec<ScanCamera> {
     Scanner::list_cameras()
@@ -418,6 +431,7 @@ fn scan_cameras() -> Vec<ScanCamera> {
 }
 
 /// Start a live camera scan session, replacing any previous one.
+#[cfg(not(mobile))]
 #[tauri::command]
 fn scan_start(state: SharedState<'_>, camera: Option<String>) -> Result<(), String> {
     let mut guard = lock(&state)?;
@@ -430,6 +444,7 @@ fn scan_start(state: SharedState<'_>, camera: Option<String>) -> Result<(), Stri
 }
 
 /// Stop the active scan session, if any.
+#[cfg(not(mobile))]
 #[tauri::command]
 fn scan_stop(state: SharedState<'_>) {
     if let Ok(mut guard) = lock(&state) {
@@ -442,12 +457,14 @@ fn scan_stop(state: SharedState<'_>) {
 
 /// Poll the active scan session: latest preview frame (as base64 JPEG) and any
 /// accounts imported from newly decoded QR codes.
+#[cfg(not(mobile))]
 #[tauri::command]
 fn scan_poll(state: SharedState<'_>, since_frame: u64) -> Result<ScanPoll, String> {
     let mut guard = lock(&state)?;
     poll_scan_state(&mut guard, since_frame)
 }
 
+#[cfg(not(mobile))]
 fn poll_scan_state(guard: &mut AppState, since_frame: u64) -> Result<ScanPoll, String> {
     if guard.scanner.is_none() {
         return Ok(ScanPoll::stopped());
@@ -517,6 +534,7 @@ fn poll_scan_state(guard: &mut AppState, since_frame: u64) -> Result<ScanPoll, S
 
 /// Decode a QR code from an uploaded image (base64 encoded) and import it.
 /// Returns the number of accounts added.
+#[cfg(not(mobile))]
 #[tauri::command]
 fn scan_image(state: SharedState<'_>, data_base64: String) -> Result<usize, String> {
     let encoded = data_base64
@@ -544,10 +562,22 @@ fn scan_image(state: SharedState<'_>, data_base64: String) -> Result<usize, Stri
         .unwrap_or_else(|| "No easy2fa setup link was found in that QR code.".into()))
 }
 
+/// Write text to the system clipboard.
+///
+/// On desktop this uses `arboard`. On mobile there is no Rust clipboard crate,
+/// so this fails on purpose and the frontend falls back to the WebView
+/// `navigator.clipboard` API (reported through `copied: false`).
+#[cfg(not(mobile))]
 fn write_clipboard(text: String) -> Result<(), String> {
     let mut clipboard = Clipboard::new().map_err(|err| err.to_string())?;
     clipboard.set_text(text).map_err(|err| err.to_string())?;
     Ok(())
+}
+
+#[cfg(mobile)]
+fn write_clipboard(text: String) -> Result<(), String> {
+    let _ = text;
+    Err("clipboard is handled by the WebView on mobile".to_owned())
 }
 
 /// Resolve the vault path shared with the CLI: `EASY2FA_VAULT`, then platform
@@ -574,28 +604,59 @@ fn default_vault_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(file))
 }
 
-/// Entry point shared by the desktop binary.
+/// Entry point shared by the desktop binary and the mobile runners.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let state = AppState::load(default_vault_path());
-    tauri::Builder::default()
-        .manage(Mutex::new(state))
-        .invoke_handler(tauri::generate_handler![
-            snapshot,
-            reload_vault,
-            add_uris,
-            add_manual,
-            remove_account,
-            copy_code,
-            copy_text,
-            export_backup,
-            import_backup,
-            account_uri,
-            scan_cameras,
-            scan_start,
-            scan_stop,
-            scan_poll,
-            scan_image,
-        ])
+    let builder = tauri::Builder::default().setup(|app| {
+        let vault_path = if cfg!(mobile) {
+            // On mobile the vault lives in the app-private data directory.
+            app.path()
+                .app_data_dir()?
+                .join(easy2fa_core::DEFAULT_VAULT_FILE)
+        } else {
+            default_vault_path()
+        };
+        app.manage(Mutex::new(AppState::load(vault_path)));
+        Ok(())
+    });
+
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+
+    #[cfg(not(mobile))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        snapshot,
+        reload_vault,
+        add_uris,
+        add_manual,
+        remove_account,
+        copy_code,
+        copy_text,
+        export_backup,
+        import_backup,
+        account_uri,
+        scan_cameras,
+        scan_start,
+        scan_stop,
+        scan_poll,
+        scan_image,
+    ]);
+
+    #[cfg(mobile)]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        snapshot,
+        reload_vault,
+        add_uris,
+        add_manual,
+        remove_account,
+        copy_code,
+        copy_text,
+        export_backup,
+        import_backup,
+        account_uri,
+    ]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("error while running easy2fa");
 }
@@ -639,6 +700,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(not(mobile))]
     #[test]
     fn scanned_payloads_import_and_reject() {
         let dir = std::env::temp_dir().join(format!(
@@ -665,6 +727,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(not(mobile))]
     #[test]
     fn poll_without_scanner_is_stopped() {
         let (mut state, dir) = temp_state();

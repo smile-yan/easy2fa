@@ -1,59 +1,103 @@
 #!/usr/bin/env bash
-# Build the Android APK (Rust native libraries for all ABIs + Gradle release
-# build) and copy the installable APK into dist/.
+# Build the easy2fa Android APK through Tauri mobile and copy it into dist/.
 #
-# Requires: ANDROID_NDK_HOME, Android SDK (ANDROID_HOME or ANDROID_SDK_ROOT),
-# JDK 17+, and `cargo install cargo-ndk`.
+# The app is the Tauri 2 Android project in src-tauri/gen/android; the APK is
+# signed with the Android debug key unless release-keystore variables are set:
+#
+#   ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASSWORD /
+#   ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
+#
+# Optional:
+#   EASY2FA_BUILD=debug|release   (default: release)
+#   ANDROID_ABIS="arm64-v8a x86_64"   (default: all four)
+#
+# Requires: ANDROID_HOME, Android NDK, JDK 17+, and `cargo tauri`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${EASY2FA_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)}"
-ABIS=(${ANDROID_ABIS:-arm64-v8a armeabi-v7a x86_64})
-OUT="$ROOT/mobile/android/app/src/main/jniLibs"
+MODE="${EASY2FA_BUILD:-release}"
+ABIS="${ANDROID_ABIS:-arm64-v8a armeabi-v7a x86_64 x86}"
 
-if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
-  echo "Set ANDROID_NDK_HOME to your Android NDK directory first." >&2
-  exit 1
-fi
 if [[ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]]; then
-  echo "Set ANDROID_HOME (Android SDK) first." >&2
-  exit 1
+    echo "Set ANDROID_HOME (Android SDK) first." >&2
+    exit 1
 fi
-if ! command -v cargo-ndk >/dev/null 2>&1; then
-  echo "cargo-ndk is required: cargo install cargo-ndk" >&2
-  exit 1
+if ! command -v cargo >/dev/null 2>&1 || ! cargo tauri --version >/dev/null 2>&1; then
+    echo "The Tauri CLI is required: cargo install tauri-cli --version \"^2\"" >&2
+    exit 1
 fi
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
-
-ARGS=()
-for abi in "${ABIS[@]}"; do
-  ARGS+=(-t "$abi")
+# Map ABIs to tauri --target flags.
+TARGETS=()
+for abi in $ABIS; do
+    case "$abi" in
+        arm64-v8a) TARGETS+=(aarch64) ;;
+        armeabi-v7a) TARGETS+=(armv7) ;;
+        x86_64) TARGETS+=(x86_64) ;;
+        x86) TARGETS+=(i686) ;;
+        *) echo "Unknown ABI: $abi" >&2; exit 1 ;;
+    esac
 done
 
-echo "==> Building native libraries for: ${ABIS[*]}"
-cargo ndk -P 24 "${ARGS[@]}" -o "$OUT" build --release --locked \
-  --manifest-path "$ROOT/Cargo.toml" \
-  -p easy2fa-app --no-default-features --features android
+# Release signing: inject a signing config into the generated Gradle project
+# when keystore secrets are provided (debug builds use the debug key
+# automatically). The block is managed between markers and skipped when the
+# keystore env vars are absent.
+GRADLE_FILE="$ROOT/src-tauri/gen/android/app/build.gradle.kts"
+BEGIN="# BEGIN easy2fa release signing (managed by scripts/build-android-apk.sh)"
+END="# END easy2fa release signing"
+if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then
+    if ! grep -q "$BEGIN" "$GRADLE_FILE"; then
+        cat >> "$GRADLE_FILE" <<EOF
 
-if [[ -z "${ANDROID_KEYSTORE_PATH:-}" ]]; then
-  unset ANDROID_KEYSTORE_PATH
+$BEGIN
+android {
+    signingConfigs {
+        create("releaseKeystore") {
+            storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("releaseKeystore")
+        }
+    }
+}
+$END
+EOF
+    fi
+    echo "==> Release builds will sign with the keystore from ANDROID_KEYSTORE_PATH"
+else
+    # Drop a previously injected block when signing secrets are gone.
+    if grep -q "$BEGIN" "$GRADLE_FILE" 2>/dev/null; then
+        perl -0777 -i -pe "s/\n\n\Q$BEGIN\E.*?\Q$END\E\n//s" "$GRADLE_FILE"
+    fi
 fi
 
-echo "==> Building APK with Gradle"
+ARGS=(--apk)
+if [[ "$MODE" == "debug" ]]; then
+    ARGS+=(--debug)
+fi
+for t in "${TARGETS[@]}"; do
+    ARGS+=(--target "$t")
+done
+
+echo "==> Building $MODE APK for: $ABIS"
 (
-  cd "$ROOT/mobile/android"
-  EASY2FA_VERSION_NAME="$VERSION" \
-  EASY2FA_VERSION_CODE="${EASY2FA_VERSION_CODE:-1}" \
-    ./gradlew --no-daemon assembleRelease
+    cd "$ROOT/src-tauri"
+    cargo tauri android build "${ARGS[@]}"
 )
 
-APK="$ROOT/mobile/android/app/build/outputs/apk/release/app-release.apk"
-if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then
-  echo "Signed with release keystore from ANDROID_KEYSTORE_PATH"
-else
-  echo "Note: signed with the Android debug key (no ANDROID_KEYSTORE_PATH provided)"
+# The universal APK lands in the generated Android project's outputs.
+SRC="$ROOT/src-tauri/gen/android/app/build/outputs/apk"
+APK="$(find "$SRC" -name 'app-universal-*.apk' -o -name 'app-*.apk' | sort | tail -1)"
+if [[ -z "$APK" ]]; then
+    echo "Could not find the built APK under $SRC" >&2
+    exit 1
 fi
 
 mkdir -p "$ROOT/dist"

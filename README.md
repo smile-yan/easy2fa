@@ -3,7 +3,7 @@
 [![CI](https://github.com/smile-yan/easy2fa/actions/workflows/ci.yml/badge.svg)](https://github.com/smile-yan/easy2fa/actions/workflows/ci.yml)
 [![Release](https://github.com/smile-yan/easy2fa/actions/workflows/release.yml/badge.svg)](https://github.com/smile-yan/easy2fa/actions/workflows/release.yml)
 
-用 Rust 编写的跨平台双因素认证（2FA）工具：一个纯 Rust 核心库、一个命令行 + 终端交互界面、一个基于 **Tauri 2** 的桌面图形界面（macOS / Linux / Windows），以及一套共享核心、面向 Android / iOS 的 egui 移动端外壳。
+用 Rust 编写的跨平台双因素认证（2FA）工具：一个纯 Rust 核心库、一个命令行 + 终端交互界面，以及一个基于 **Tauri 2** 的图形界面——桌面端覆盖 macOS / Linux / Windows，移动端（Android / iOS）复用同一套 Web UI，由 Tauri 2 官方移动端驱动。
 
 ## 平台支持
 
@@ -13,8 +13,8 @@
 | Linux (x86_64, glibc) | ✅ | ✅ `easy2fa-desktop` | Tauri 2 · WebKitGTK 4.1 |
 | Linux (x86_64 / aarch64, musl 静态) | ✅ | — | 静态链接 CLI |
 | Windows (x86_64) | ✅ | ✅ `easy2fa-desktop` | Tauri 2 · WebView2 |
-| Android (arm64-v8a / armeabi-v7a / x86_64) | — | ✅ `easy2fa-app` | egui / eframe · Vulkan / GLES (wgpu) |
-| iOS (arm64) | — | ✅ `easy2fa-app` | egui / eframe · Metal (wgpu) |
+| Android (arm64-v8a / armeabi-v7a / x86_64 / x86) | — | ✅ `easy2fa`（Tauri 2 移动端） | WebView · Rust 后端（CDYLIB） |
+| iOS (arm64) | — | ✅ `easy2fa`（Tauri 2 移动端） | WKWebView · Rust 后端（CDYLIB） |
 
 所有端共享同一份 `easy2fa-core` 与本地保管库文件格式，保管库可在桌面、移动端与 CLI 之间直接复制使用。核心库不依赖任何操作系统 API，已验证可在 `aarch64-apple-ios`、`wasm32-wasip1` 等目标上编译。
 
@@ -24,8 +24,8 @@
 - **账号管理**：`otpauth://` 与 `steam://` URI 导入/导出、批量导入、手动表单录入、按 issuer/label/类型检索
 - **扫一扫**：桌面端与移动端均可用相机扫描二维码添加账号，解码得到的 `otpauth://` / `steam://` 链接会直接写入保管库
   - 桌面端（Tauri）：Add account 弹窗的 **Scan QR** 标签页，支持实时摄像头预览、多摄像头切换、从截图/图片文件识别；macOS 通过 `NSCameraUsageDescription` 与系统授权弹窗请求相机权限
-  - 移动端（egui）：主界面 **Scan QR** 按钮打开全屏扫码页，显示相机预览、取景框与动态扫描线；Android 通过 Camera2 NDK + `AImageReader` 运行并按需请求运行时 `CAMERA` 权限，iOS 通过 AVFoundation `AVCaptureVideoDataOutput` 采集
-  - 二维码解码（`rqrr`）与账号导入都在 Rust 侧完成，桌面端 WebView 不接触扫描到的密钥
+  - 移动端（Tauri）：Add account 弹窗的 **Scan QR** 标签页内嵌"Scan QR code"按钮，调用系统原生扫码界面（`tauri-plugin-barcode-scanner`，仅 Android / iOS），识别到 `otpauth://` / `steam://` 二维码后由 Rust 命令写入保管库
+  - 二维码解码（`rqrr`）与账号导入都在 Rust 侧完成，WebView 不接触扫描到的密钥
 - **本地保管库**：无需设置主密码，首次使用自动创建；明文 JSON 原子写入，Unix 下权限 `0600`
 - **桌面界面（Tauri 2）**：
   - 卡片式账号列表，验证码以等宽字体分组展示，带环形倒计时（剩余 10 秒 / 5 秒变色提醒）
@@ -35,7 +35,7 @@
   - "Backup & restore" 支持导出/复制 URI 列表，并可从 URI 列表或 JSON 备份合并恢复
   - 浅色 / 深色主题一键切换（首次启动跟随系统偏好），窄窗口自动切换为单列布局
 - **安全边界**：Tauri 前端（WebView）永远拿不到密钥；Rust 侧只通过命令返回账号元数据与当前验证码，密钥、验证码材料在内存中通过 `zeroize` 擦除；导出明文备份时界面给出显式警告
-- **交互体验**：TUI 带实时倒计时、搜索、剪贴板复制；移动端 egui 界面带响应式布局与相机扫码页
+- **交互体验**：TUI 带实时倒计时、搜索、剪贴板复制；移动端复用同一套 Web UI，窄屏自动切换为单列布局并适配安全区
 
 ## 快速开始
 
@@ -72,8 +72,8 @@ cargo build --release -p easy2fa -p easy2fa-desktop
 
 - macOS / Linux：`$XDG_CONFIG_HOME/easy2fa/easy2fa.vault` 或 `~/.config/easy2fa/easy2fa.vault`
 - Windows：`%APPDATA%\easy2fa\easy2fa.vault`
-- Android：应用私有目录 `internal_data_path()/easy2fa.vault`
-- iOS：`~/Library/Application Support/easy2fa/easy2fa.vault`
+- Android：应用私有目录 `/data/user/0/com.easy2fa.app/files/easy2fa.vault`（Tauri `app_data_dir`）
+- iOS：应用容器 `Library/Application Support/easy2fa.vault`（Tauri `app_data_dir`）
 
 CLI 可用 `-v/--vault <PATH>` 或 `EASY2FA_VAULT` 覆盖；桌面端读取 `EASY2FA_VAULT`，否则使用上述默认路径。保管库无需密码，打开即用。
 
@@ -108,30 +108,32 @@ Tauri 命令集中在 `src-tauri/src/lib.rs`：`snapshot` / `reload_vault` / `ad
 crates/
   easy2fa-core/    纯 Rust 核心：OTP 算法、otpauth URI、本地保管库、单元测试
   easy2fa-cli/     clap CLI + ratatui 交互式 TUI
-  easy2fa-app/     egui 界面（Android / iOS 移动端入口，含扫码页）
-  easy2fa-scan/    扫码共享库：rqrr 二维码解码、图片识别，以及桌面 nokhwa / Android Camera2 NDK / iOS AVFoundation 相机采集
-src-tauri/         桌面端 Tauri 2 后端：命令、窗口配置、权限、图标、单元测试
-ui/                桌面端前端：index.html / styles.css / app.js / logo.svg（零构建）
+  easy2fa-scan/    桌面端扫码库：rqrr 二维码解码、图片识别、nokhwa 相机采集
+src-tauri/         Tauri 2 后端：命令、窗口配置、权限、图标、单元测试
+  gen/android/     Tauri 2 生成的 Android 工程（cargo tauri android init）
+  gen/ios/         Tauri 2 生成的 iOS 工程（cargo tauri ios init）
+ui/                桌面端与移动端共用的前端：index.html / styles.css / app.js / logo.svg（零构建）
 assets/icon.svg    应用图标源文件（由 cargo tauri icon 生成各尺寸图标）
-mobile/android/    无 Java 代码的 NativeActivity Gradle 工程
 packaging/         Windows NSIS 安装脚本
 scripts/           桌面多架构与移动端打包脚本
 ```
 
+桌面与移动端共用 `ui/` 前端与 `src-tauri/` 命令层：桌面端由 Tauri 生成原生窗口，移动端由 Tauri 2 移动端在 WebView 中加载同一页面，Android 打包为 `com.easy2fa.app`（AAR 内嵌 Rust CDYLIB），iOS 同理。
+
 ## 打包安装包
 
 ```bash
-# Android APK（universal，含 arm64-v8a / armeabi-v7a / x86_64）
+# Android APK（universal，含 arm64-v8a / armeabi-v7a / x86_64 / x86）
 # 需要 JDK 17+、Android SDK（ANDROID_HOME）与 NDK（ANDROID_NDK_HOME）
-cargo install cargo-ndk
+cargo install tauri-cli --version "^2"
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export ANDROID_NDK_HOME="$HOME/Library/Android/sdk/ndk/<version>"
 ./scripts/build-android-apk.sh                # -> dist/easy2fa-<version>-android.apk
 
-# iOS IPA（需要 macOS + Xcode 与 aarch64-apple-ios 目标）
+# iOS IPA（需要 macOS + Xcode、CocoaPods 与 aarch64-apple-ios 目标）
 rustup target add aarch64-apple-ios
-./scripts/build-ios-ipa.sh                    # -> dist/easy2fa-<version>-ios-unsigned.ipa
-# 若设置 IOS_SIGN_IDENTITY / IOS_PROVISIONING_PROFILE / IOS_TEAM_ID，则产出已签名 .ipa
+cd src-tauri && cargo tauri ios init          # 首次生成 gen/ios 工程（选择开发团队）
+./scripts/build-ios-ipa.sh                    # -> dist/easy2fa-<version>-ios.ipa
 
 # 桌面安装包（先 cargo build --release -p easy2fa -p easy2fa-desktop）
 ./scripts/package-macos-dmg.sh aarch64-apple-darwin arm64  # -> dist/easy2fa-<version>-macos-arm64.dmg
@@ -146,8 +148,8 @@ makensis /DVERSION=<version> /DOUTDIR=dist packaging/windows/easy2fa.nsi  # -> W
 
 | 平台 | 产物 | 安装 / 使用方式 |
 | --- | --- | --- |
-| Android | `easy2fa-<ver>-android.apk` | 直接侧载安装；已在清单声明 `CAMERA` 权限与可选相机特性，首次点 Scan QR 时在应用内请求授权。默认以 Android debug 密钥签名；在仓库配置 `ANDROID_KEYSTORE_PATH`（base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后改用正式密钥 |
-| iOS | `easy2fa-<ver>-ios-unsigned.ipa` / `easy2fa-<ver>-ios.ipa` | 未签名 IPA 内含完整 `easy2fa.app`（Info.plist 含 `NSCameraUsageDescription`），需用 Xcode / Sideloadly / AltStore 以开发者证书重签；配置 `IOS_CERT_P12_BASE64`、`IOS_CERT_PASSWORD`、`IOS_PROVISIONING_PROFILE_BASE64`、`IOS_TEAM_ID` 后 Release 流程直接产出已签名 IPA |
+| Android | `easy2fa-<ver>-android.apk` | 直接侧载安装；清单已声明 `CAMERA` 权限，首次扫码时由系统请求授权。默认以 Android debug 密钥签名；在仓库配置 `ANDROID_KEYSTORE_PATH`（base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后 Release 流程改用正式密钥 |
+| iOS | `easy2fa-<ver>-ios.ipa` | 由 Tauri 2 生成的 Xcode 工程构建（`gen/ios`），签名使用初始化时选择的开发团队；Release 流程可通过 `IOS_CERT_P12_BASE64`、`IOS_CERT_PASSWORD`、`IOS_PROVISIONING_PROFILE_BASE64`、`IOS_TEAM_ID` 配置签名证书 |
 | macOS | `easy2fa-<ver>-macos-arm64.dmg` / `-macos-x86_64.dmg` | 挂载 DMG 后将 `easy2fa.app`（内含 Tauri 桌面端 `easy2fa-desktop` 与图标，Info.plist 含 `NSCameraUsageDescription`）拖入 Applications，附带 `easy2fa` CLI（ad-hoc 签名，未做 Apple 公证）；首次使用相机时系统会请求摄像头权限 |
 | Linux | `easy2fa_<ver>_amd64.deb` | `sudo apt install ./easy2fa_<ver>_amd64.deb`；运行时需要 `libwebkit2gtk-4.1-0`、`libgtk-3-0`、`librsvg2-2`（已写入 Depends）；另提供 x86_64 / aarch64 静态 CLI tar.gz |
 | Windows | `easy2fa-<ver>-windows-x64-setup.exe` | NSIS 安装向导，安装 CLI + Tauri 桌面端、开始菜单与桌面快捷方式（依赖系统自带的 WebView2 Runtime） |
@@ -166,6 +168,6 @@ cargo fmt --all -- --check
 
 ## 持续集成与发布
 
-- **CI**（`.github/workflows/ci.yml`）：推送到 `main` 或提交 PR 时运行，包括 `cargo fmt --check`、Ubuntu / macOS / Windows 三平台的 `clippy -D warnings` 与 `cargo test --workspace`（含 Tauri 桌面端）、Linux musl 静态 CLI 构建，以及 Android APK 与 iOS IPA 的构建和校验。
+- **CI**（`.github/workflows/ci.yml`）：推送到 `main` 或提交 PR 时运行，包括 `cargo fmt --check`、Ubuntu / macOS / Windows 三平台的 `clippy -D warnings` 与 `cargo test --workspace`（含 Tauri 桌面端）、Linux musl 静态 CLI 构建，以及 Android APK（Tauri 2 移动端）与 iOS IPA 的构建和校验。
 - **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签时自动构建并发布 GitHub Release，产物为各平台安装包：Android APK、iOS IPA、macOS DMG（arm64 / x86_64，Tauri 桌面端）、Linux DEB（Tauri 桌面端 + CLI）、Windows setup.exe（Tauri 桌面端 + CLI），以及 Linux musl 静态 CLI tar.gz。
 - 也可在 GitHub 的 Actions 页面手动触发上述工作流。

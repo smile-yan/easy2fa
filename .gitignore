@@ -4,10 +4,5 @@
 *.vault
 *.e2fa
 *.tmp
-mobile/android/app/src/main/jniLibs/
-mobile/android/.gradle/
-mobile/android/app/build/
-*.xcodeproj/
-mobile/android/local.properties
 .DS_Store
-src-tauri/gen/
+src-tauri/gen/schemas/

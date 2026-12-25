@@ -14,6 +14,11 @@
     steam: 'Steam Guard accounts',
   };
 
+  // Tauri mobile serves this same page inside the Android/iOS WebView; there
+  // the native barcode-scanner plugin handles the camera instead of the
+  // desktop scan commands.
+  const IS_MOBILE = /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+
   const dom = {
     addBtn: $('#addBtn'),
     emptyBtn: $('#emptyBtn'),
@@ -586,6 +591,13 @@
   }
 
   function resetScanControls() {
+    if (IS_MOBILE) {
+      dom.scanToggleLabel.textContent = 'Scan QR code';
+      dom.scanToggleBtn.classList.add('btn-primary');
+      dom.scanToggleBtn.classList.remove('btn-ghost');
+      dom.scanToggleBtn.disabled = false;
+      return;
+    }
     const hasCamera = scan.cameras.length > 0;
     dom.scanToggleLabel.textContent = 'Start camera';
     dom.scanToggleBtn.classList.add('btn-primary');
@@ -600,8 +612,8 @@
     dom.scanPlaceholder.hidden = false;
     dom.scanStatus.textContent = '';
     dom.scanStage.dataset.state = 'idle';
-    dom.scanPlaceholderText.textContent = scan.cameras.length
-      ? 'Start the camera or choose an image with a setup QR code.'
+    dom.scanPlaceholderText.textContent = IS_MOBILE
+      ? 'Tap the button to scan a setup QR code with the camera.'
       : 'Start the camera or choose an image with a setup QR code.';
   }
 
@@ -627,6 +639,11 @@
   }
 
   async function loadScanCameras() {
+    if (IS_MOBILE) {
+      // Camera handling lives in the native barcode-scanner plugin.
+      scan.cameras = [];
+      return;
+    }
     let cameras = [];
     try {
       const result = await call('scan_cameras');
@@ -661,6 +678,10 @@
   async function startScan() {
     if (scan.active || scan.busy) return;
     hideFormError(dom.scanError);
+    if (IS_MOBILE) {
+      startMobileScan();
+      return;
+    }
     if (!scan.cameras.length) {
       await loadScanCameras();
     }
@@ -704,6 +725,40 @@
   function scheduleScanPoll(token) {
     if (token !== scan.token || !scan.active) return;
     scan.timer = setTimeout(() => pollScan(token), 110);
+  }
+
+  /// Mobile scan: hand off to the native barcode-scanner plugin and import
+  /// the scanned payload through the regular `add_uris` command.
+  async function startMobileScan() {
+    const token = ++scan.token;
+    scan.busy = true;
+    dom.scanToggleBtn.disabled = true;
+    setScanStage('starting', 'Opening the camera…');
+    try {
+      const scanned = await window.__TAURI__.core.invoke('plugin:barcode-scanner|scan', {
+        cameraDirection: 'back',
+        formats: ['QR_CODE'],
+      });
+      if (token !== scan.token) return;
+      const content = scanned && typeof scanned.content === 'string' ? scanned.content : '';
+      if (content) {
+        const count = await call('add_uris', { text: content });
+        closeModal();
+        showToast(count === 1 ? 'Added 1 account' : `Added ${count} accounts`, 'success');
+        refresh();
+      }
+    } catch (err) {
+      // A cancelled scan rejects quietly; real errors surface in the form.
+      if (token === scan.token && !/cancel/i.test(String(err))) {
+        showFormError(dom.scanError, String(err));
+      }
+    } finally {
+      if (token === scan.token) {
+        scan.busy = false;
+        resetScanControls();
+        resetScanStage();
+      }
+    }
   }
 
   async function pollScan(token) {
@@ -1304,8 +1359,23 @@
 
   /* ---------- Boot ---------- */
 
+  // On mobile the camera is driven by the native scanner plugin, so the
+  // desktop-only camera picker and image-file QR option stay out of the way.
+  if (IS_MOBILE) {
+    dom.scanCamera.hidden = true;
+    const cameraField = dom.scanCamera.closest('.scan-camera-field');
+    if (cameraField) cameraField.hidden = true;
+    const scanDivider = $('.scan-divider', dom.scanPane);
+    if (scanDivider) scanDivider.hidden = true;
+    const scanImageRow = $('.scan-image-row', dom.scanPane);
+    if (scanImageRow) scanImageRow.hidden = true;
+    dom.scanFileInput.disabled = true;
+  }
+
   loadTheme();
   resetManualForm();
+  resetScanControls();
+  resetScanStage();
   refresh();
   setInterval(tick, 100);
 

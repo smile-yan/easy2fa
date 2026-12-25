@@ -1,24 +1,18 @@
-//! Camera-powered QR scanning for every easy2fa shell.
+//! Camera-powered QR scanning for the easy2fa desktop shell.
 //!
-//! One [`Scanner`] API wraps the platform camera backend:
+//! The [`Scanner`] API wraps the desktop camera backend (`nokhwa` on
+//! macOS / Windows / Linux). Captured frames are converted to RGB, decoded in
+//! Rust with `rqrr`, and the latest preview frame plus every decoded payload is
+//! exposed through a lock-protected snapshot. Secrets only ever travel through
+//! the decoded `otpauth://` / `steam://` text and are never logged.
 //!
-//! - desktop (macOS / Windows / Linux): `nokhwa`
-//! - Android: Camera2 NDK + `AImageReader`
-//! - iOS: AVFoundation video data output
-//!
-//! Captured frames are converted to RGB, decoded in Rust with `rqrr`, and the
-//! latest preview frame plus every decoded payload is exposed through a
-//! lock-protected snapshot. Secrets only ever travel through the decoded
-//! `otpauth://` / `steam://` text and are never logged.
+//! Mobile apps (Android / iOS) scan with the native Tauri barcode-scanner
+//! plugin instead, so this crate intentionally has no mobile backends.
 
 mod decode;
 
-#[cfg(target_os = "android")]
-mod android;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod desktop;
-#[cfg(target_os = "ios")]
-mod ios;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -193,21 +187,7 @@ pub(crate) fn backend_list_cameras() -> Vec<CameraInfo> {
     {
         desktop::list_cameras()
     }
-    #[cfg(target_os = "android")]
-    {
-        android::list_cameras()
-    }
-    #[cfg(target_os = "ios")]
-    {
-        ios::list_cameras()
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_os = "linux",
-        target_os = "android",
-        target_os = "ios"
-    )))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         Vec::new()
     }
@@ -218,19 +198,7 @@ pub(crate) fn backend_run(camera: Option<String>, shared: SharedRef, stop: Arc<A
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     desktop::run(camera, shared, stop);
 
-    #[cfg(target_os = "android")]
-    android::run(camera, shared, stop);
-
-    #[cfg(target_os = "ios")]
-    ios::run(camera, shared, stop);
-
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_os = "linux",
-        target_os = "android",
-        target_os = "ios"
-    )))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = (camera, stop);
         fail(&shared, "Camera scanning is not supported on this platform");
@@ -319,11 +287,6 @@ impl Drop for Scanner {
         self.signal_stop();
     }
 }
-
-#[cfg(target_os = "android")]
-pub use android::{request_camera_permission, set_android_context};
-#[cfg(target_os = "ios")]
-pub use ios::request_camera_permission;
 
 #[cfg(test)]
 mod tests {

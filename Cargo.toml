@@ -3,7 +3,6 @@ resolver = "3"
 members = [
     "crates/easy2fa-core",
     "crates/easy2fa-cli",
-    "crates/easy2fa-app",
     "crates/easy2fa-scan",
     "src-tauri",
 ]

@@ -1,0 +1,15 @@
+pluginManagement {
+    repositories {
+        def easy2faLocalRepo = new File(System.getProperty("user.home"), ".m2/easy2fa-local-repo")
+        if (easy2faLocalRepo.isDirectory()) maven { url = uri(easy2faLocalRepo) }
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        maven { url = uri("https://maven.aliyun.com/repository/central") }
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+
+include ':app'
+
+apply from: 'tauri.settings.gradle'

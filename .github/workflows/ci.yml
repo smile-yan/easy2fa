@@ -103,7 +103,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -117,8 +117,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
 
       - name: Set up Android SDK / NDK
         uses: android-actions/setup-android@v4
@@ -164,6 +164,9 @@ jobs:
         with:
           workspaces: . -> target
           key: ios
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
 
       - name: Build IPA
         run: ./scripts/build-ios-ipa.sh
