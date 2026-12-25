@@ -107,7 +107,9 @@ jobs:
 
           mkdir -p artifacts
           if [ "$RUNNER_OS" = "Windows" ]; then
-            (cd dist && tar -a -cf "../artifacts/${pkg}.zip" "${pkg}")
+            # GNU tar on the Windows runner ignores -a and writes a plain tar,
+            # so use 7-Zip (preinstalled on windows-latest) for a real zip.
+            (cd dist && 7z a -tzip "../artifacts/${pkg}.zip" "${pkg}" > /dev/null)
           else
             tar -C dist -czf "artifacts/${pkg}.tar.gz" "${pkg}"
           fi

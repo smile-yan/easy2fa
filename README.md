@@ -107,3 +107,9 @@ cargo install cargo-xcode
 cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
+
+## 持续集成与发布
+
+- **CI**（`.github/workflows/ci.yml`）：推送到 `main` 或提交 PR 时运行，包括 `cargo fmt --check`、Ubuntu / macOS / Windows 三平台的 `clippy -D warnings` 与 `cargo test --workspace`，以及 Linux musl 静态 CLI 构建。
+- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签时自动构建并发布 GitHub Release，产物覆盖 macOS arm64/x86_64、Linux x86_64 (glibc) 与 x86_64/aarch64 (musl 静态)、Windows x86_64。
+- 也可在 GitHub 的 Actions 页面手动触发上述工作流。
