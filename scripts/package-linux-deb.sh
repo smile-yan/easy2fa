@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package already-built Linux (x86_64-unknown-linux-gnu) binaries into a .deb:
 #   dist/easy2fa_<version>_amd64.deb
-# Installs /usr/bin/easy2fa, /usr/bin/easy2fa-app and a desktop entry.
+# Installs /usr/bin/easy2fa, /usr/bin/easy2fa-desktop and a desktop entry.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +13,7 @@ if [[ ! -x "$BIN_DIR/easy2fa" && "$TARGET" == "$(rustc -vV | awk '/^host:/ {prin
   BIN_DIR="$ROOT/target/release"
 fi
 
-for bin in easy2fa easy2fa-app; do
+for bin in easy2fa easy2fa-desktop; do
   [[ -x "$BIN_DIR/$bin" ]] || { echo "Missing $BIN_DIR/$bin (build first)" >&2; exit 1; }
 done
 
@@ -22,7 +22,7 @@ rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/doc/easy2fa"
 
 install -m 755 "$BIN_DIR/easy2fa" "$PKG/usr/bin/easy2fa"
-install -m 755 "$BIN_DIR/easy2fa-app" "$PKG/usr/bin/easy2fa-app"
+install -m 755 "$BIN_DIR/easy2fa-desktop" "$PKG/usr/bin/easy2fa-desktop"
 cp "$ROOT/README.md" "$PKG/usr/share/doc/easy2fa/README.md"
 
 cat > "$PKG/usr/share/applications/easy2fa.desktop" <<'EOF'
@@ -30,7 +30,7 @@ cat > "$PKG/usr/share/applications/easy2fa.desktop" <<'EOF'
 Type=Application
 Name=easy2fa
 Comment=Two-factor authentication (TOTP / HOTP / Steam)
-Exec=easy2fa-app
+Exec=easy2fa-desktop
 Terminal=false
 Categories=Utility;Security;
 EOF
@@ -42,12 +42,11 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: easy2fa contributors <noreply@users.noreply.github.com>
-Depends: libc6 (>= 2.35)
-Recommends: libxkbcommon0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, libgl1, libegl1
+Depends: libc6 (>= 2.35), libwebkit2gtk-4.1-0, libgtk-3-0, librsvg2-2
 Description: Cross-platform 2FA authenticator (TOTP / HOTP / Steam)
- easy2fa stores TOTP, HOTP and Steam Guard accounts in an encrypted vault
- (AES-256-GCM + Argon2id). This package provides the command-line/TUI tool
- easy2fa and the graphical application easy2fa-app.
+ easy2fa stores TOTP, HOTP and Steam Guard accounts in a local vault file.
+ This package provides the command-line/TUI tool easy2fa and the graphical
+ desktop application easy2fa-desktop (Tauri 2).
 EOF
 
 mkdir -p "$ROOT/dist"

@@ -1,19 +1,24 @@
 //! Shared egui UI for desktop, Android and iOS.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use easy2fa_core::{Vault, build_uri, now};
+use easy2fa_scan::{ScanStatus, Scanner};
 use eframe::egui::{self, Color32, RichText, TextEdit};
 
-const AUTO_LOCK: Duration = Duration::from_secs(5 * 60);
+/// State for an active camera scan session inside the egui UI.
+struct ScanUi {
+    scanner: Scanner,
+    texture: Option<egui::TextureHandle>,
+    last_seq: u64,
+    decoded_seen: usize,
+    error: Option<String>,
+}
 
 pub struct Easy2FaApp {
     vault_path: PathBuf,
     vault: Option<Vault>,
-    /// Kept in memory only while unlocked; cleared on lock.
-    password: String,
-    password_input: String,
     error: Option<String>,
     notice: Option<String>,
     search: String,
@@ -22,16 +27,16 @@ pub struct Easy2FaApp {
     show_backup: bool,
     backup_text: String,
     confirm_delete: Option<String>,
-    last_activity: Instant,
+    scan: Option<ScanUi>,
+    #[cfg(target_os = "android")]
+    android_app: Option<winit::platform::android::activity::AndroidApp>,
 }
 
 impl Easy2FaApp {
     pub fn new(vault_path: PathBuf) -> Self {
-        Self {
+        let mut app = Self {
             vault_path,
             vault: None,
-            password: String::new(),
-            password_input: String::new(),
             error: None,
             notice: None,
             search: String::new(),
@@ -40,57 +45,31 @@ impl Easy2FaApp {
             show_backup: false,
             backup_text: String::new(),
             confirm_delete: None,
-            last_activity: Instant::now(),
-        }
-    }
-
-    fn touch(&mut self) {
-        self.last_activity = Instant::now();
-    }
-
-    fn lock(&mut self) {
-        self.vault = None;
-        self.password.clear();
-        self.password_input.clear();
-        self.show_add = false;
-        self.show_backup = false;
-        self.backup_text.clear();
-        self.confirm_delete = None;
-        self.notice = Some("Vault locked".into());
-        self.error = None;
-    }
-
-    fn unlock_or_create(&mut self) {
-        self.error = None;
-        self.notice = None;
-        let password = self.password_input.clone();
-        let exists = self.vault_path.is_file();
-        if !exists && password.len() < 8 {
-            self.error = Some("Use at least 8 characters for a new vault password".into());
-            return;
-        }
-        let result = if exists {
-            Vault::open(&self.vault_path, &password)
-        } else {
-            Vault::create(&self.vault_path, &password)
+            scan: None,
+            #[cfg(target_os = "android")]
+            android_app: None,
         };
-        match result {
+        app.load_vault();
+        app
+    }
+
+    /// Open the vault on disk, creating it automatically when missing.
+    fn load_vault(&mut self) {
+        match Vault::open_or_create(&self.vault_path) {
             Ok(vault) => {
                 self.vault = Some(vault);
-                self.password = password;
-                self.password_input.clear();
-                self.touch();
+                self.error = None;
             }
             Err(err) => {
+                self.vault = None;
                 self.error = Some(err.to_string());
-                self.password_input.clear();
             }
         }
     }
 
     fn persist(&mut self) {
         if let Some(vault) = &self.vault
-            && let Err(err) = vault.save(&self.password)
+            && let Err(err) = vault.save()
         {
             self.error = Some(format!("Failed to save vault: {err}"));
         }
@@ -99,18 +78,19 @@ impl Easy2FaApp {
     fn set_notice(&mut self, message: impl Into<String>) {
         self.notice = Some(message.into());
         self.error = None;
-        self.touch();
     }
 }
 
 impl eframe::App for Easy2FaApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Repaint at least twice per second so countdowns stay accurate.
-        ctx.request_repaint_after(Duration::from_millis(500));
-
-        if self.vault.is_some() && self.last_activity.elapsed() > AUTO_LOCK {
-            self.lock();
-        }
+        // Repaint quickly while scanning for a smooth preview, otherwise twice
+        // per second so countdowns stay accurate.
+        let interval = if self.scan.is_some() {
+            Duration::from_millis(40)
+        } else {
+            Duration::from_millis(500)
+        };
+        ctx.request_repaint_after(interval);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -123,7 +103,7 @@ impl eframe::App for Easy2FaApp {
 
         egui::CentralPanel::default().show(ui, |ui| {
             if self.vault.is_none() {
-                self.draw_lock_screen(ui);
+                self.draw_error_screen(ui);
             } else {
                 self.draw_main(ui, narrow);
             }
@@ -132,41 +112,16 @@ impl eframe::App for Easy2FaApp {
 }
 
 impl Easy2FaApp {
-    fn draw_lock_screen(&mut self, ui: &mut egui::Ui) {
+    fn draw_error_screen(&mut self, ui: &mut egui::Ui) {
         ui.vertical_centered(|ui| {
             ui.add_space(48.0);
             ui.label(RichText::new("easy2fa").size(32.0).strong());
             ui.label("Cross-platform two-factor authenticator");
             ui.add_space(24.0);
-        });
-
-        let width = ui.available_width().min(340.0);
-        ui.vertical_centered(|ui| {
-            ui.set_width(width);
-            let creating = !self.vault_path.is_file();
-            ui.label(if creating {
-                "Create a new encrypted vault"
-            } else {
-                "Unlock your encrypted vault"
-            });
-            ui.add_space(8.0);
-            let response = ui.add(
-                TextEdit::singleline(&mut self.password_input)
-                    .password(true)
-                    .hint_text("Master password")
-                    .desired_width(width)
-                    .interactive(true),
-            );
-            ui.add_space(12.0);
-            if ui
-                .add_sized(
-                    [width, 40.0],
-                    egui::Button::new(if creating { "Create vault" } else { "Unlock" }),
-                )
-                .clicked()
-                || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            {
-                self.unlock_or_create();
+            ui.label("Could not open vault");
+            if let Some(error) = &self.error {
+                ui.add_space(8.0);
+                ui.colored_label(Color32::RED, error);
             }
             ui.add_space(8.0);
             ui.label(
@@ -174,19 +129,19 @@ impl Easy2FaApp {
                     .small()
                     .weak(),
             );
-
-            if let Some(error) = &self.error {
-                ui.add_space(12.0);
-                ui.colored_label(Color32::RED, error);
-            }
-            if let Some(notice) = &self.notice {
-                ui.add_space(12.0);
-                ui.label(RichText::new(notice).color(Color32::GRAY));
+            ui.add_space(12.0);
+            if ui.button("Retry").clicked() {
+                self.load_vault();
             }
         });
     }
 
     fn draw_main(&mut self, ui: &mut egui::Ui, narrow: bool) {
+        if self.scan.is_some() {
+            self.draw_scan_view(ui);
+            return;
+        }
+
         self.draw_toolbar(ui, narrow);
 
         if let Some(error) = self.error.clone() {
@@ -295,7 +250,6 @@ impl Easy2FaApp {
                                     }
                                 } else if ui.button("Delete").clicked() {
                                     self.confirm_delete = Some(id.clone());
-                                    self.touch();
                                 }
                             });
                         } else {
@@ -353,7 +307,6 @@ impl Easy2FaApp {
                                             }
                                             if ui.button("✕").clicked() {
                                                 self.confirm_delete = Some(id.clone());
-                                                self.touch();
                                             }
                                         }
                                     },
@@ -370,12 +323,11 @@ impl Easy2FaApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new("easy2fa").size(20.0).strong());
             if narrow {
+                if ui.button("Scan QR").clicked() {
+                    self.start_scan();
+                }
                 if ui.button("Add").clicked() {
                     self.show_add = !self.show_add;
-                    self.touch();
-                }
-                if ui.button("Lock").clicked() {
-                    self.lock();
                 }
             } else {
                 ui.add_space(12.0);
@@ -386,16 +338,14 @@ impl Easy2FaApp {
                         .desired_width(180.0),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Lock").clicked() {
-                        self.lock();
-                    }
                     if ui.button("Backup").clicked() {
                         self.show_backup = !self.show_backup;
-                        self.touch();
                     }
                     if ui.button("＋ Add account").clicked() {
                         self.show_add = !self.show_add;
-                        self.touch();
+                    }
+                    if ui.button("Scan QR").clicked() {
+                        self.start_scan();
                     }
                 });
             }
@@ -409,7 +359,6 @@ impl Easy2FaApp {
                 );
                 if ui.button("Backup").clicked() {
                     self.show_backup = !self.show_backup;
-                    self.touch();
                 }
             });
         }
@@ -448,7 +397,6 @@ impl Easy2FaApp {
                 if ui.button("Cancel").clicked() {
                     self.show_add = false;
                     self.uri_input.clear();
-                    self.touch();
                 }
             });
         });
@@ -491,10 +439,320 @@ impl Easy2FaApp {
                 if ui.button("Close").clicked() {
                     self.show_backup = false;
                     self.backup_text.clear();
-                    self.touch();
                 }
             });
         });
+    }
+
+    /// Attach the Android activity handle needed to schedule permission prompts.
+    #[cfg(target_os = "android")]
+    pub fn set_android_app(&mut self, app: winit::platform::android::activity::AndroidApp) {
+        self.android_app = Some(app);
+    }
+
+    fn request_camera_permission_now(&mut self) {
+        #[cfg(target_os = "android")]
+        if let Some(app) = &self.android_app {
+            app.run_on_java_main_thread(Box::new(|| {
+                easy2fa_scan::request_camera_permission();
+            }));
+        }
+        #[cfg(target_os = "ios")]
+        easy2fa_scan::request_camera_permission();
+    }
+
+    fn start_scan(&mut self) {
+        self.error = None;
+        self.notice = None;
+        self.show_add = false;
+        self.show_backup = false;
+        self.confirm_delete = None;
+        if self.scan.is_some() {
+            return;
+        }
+        match Scanner::start(None) {
+            Ok(scanner) => {
+                self.scan = Some(ScanUi {
+                    scanner,
+                    texture: None,
+                    last_seq: 0,
+                    decoded_seen: 0,
+                    error: None,
+                });
+                self.request_camera_permission_now();
+            }
+            Err(err) => {
+                self.error = Some(format!("Could not start the camera: {err}"));
+            }
+        }
+    }
+
+    fn draw_scan_view(&mut self, ui: &mut egui::Ui) {
+        let Some(mut scan) = self.scan.take() else {
+            return;
+        };
+        let ctx = ui.ctx().clone();
+
+        let snapshot = scan.scanner.snapshot_after(scan.last_seq);
+        if snapshot.frame_seq != scan.last_seq {
+            scan.last_seq = snapshot.frame_seq;
+            if !snapshot.rgb.is_empty() && snapshot.width > 0 && snapshot.height > 0 {
+                let image = egui::ColorImage::from_rgb(
+                    [snapshot.width as usize, snapshot.height as usize],
+                    &snapshot.rgb,
+                );
+                match &mut scan.texture {
+                    Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+                    None => {
+                        scan.texture = Some(ctx.load_texture(
+                            "easy2fa-scan-preview",
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                }
+            }
+        }
+
+        let new_payloads: Vec<String> = snapshot
+            .decoded
+            .iter()
+            .skip(scan.decoded_seen)
+            .cloned()
+            .collect();
+        scan.decoded_seen = snapshot.decoded.len();
+
+        let mut added_notice: Option<String> = None;
+        let mut changed_vault = false;
+        if !new_payloads.is_empty() {
+            for payload in &new_payloads {
+                let text = payload.trim();
+                if text.is_empty() {
+                    continue;
+                }
+                if let Some(vault) = self.vault.as_mut() {
+                    match vault.import_uris(text) {
+                        Ok(count) if count > 0 => {
+                            let start = vault.accounts().len().saturating_sub(count);
+                            let names: Vec<String> = vault.accounts()[start..]
+                                .iter()
+                                .map(|account| account.display_name())
+                                .collect();
+                            added_notice = Some(if names.len() == 1 {
+                                format!("Added {}", names[0])
+                            } else {
+                                format!("Added {} accounts", names.len())
+                            });
+                            changed_vault = true;
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            let lowered = text.to_ascii_lowercase();
+                            scan.error = Some(
+                                if lowered.starts_with("otpauth://")
+                                    || lowered.starts_with("steam://")
+                                {
+                                    format!("Couldn't add the scanned account: {err}")
+                                } else {
+                                    "That QR code isn't an easy2fa setup link. Look for an otpauth:// or steam:// QR code.".into()
+                                },
+                            );
+                        }
+                    }
+                } else {
+                    scan.error = Some("Vault is not available".into());
+                    break;
+                }
+            }
+        }
+        if changed_vault {
+            self.persist();
+        }
+        if let Some(notice) = added_notice {
+            self.set_notice(notice);
+            drop(scan);
+            return;
+        }
+
+        let status = snapshot.status.clone();
+        let scan_error = scan.error.clone();
+        let texture_info = scan
+            .texture
+            .as_ref()
+            .map(|texture| (texture.id(), texture.resolution()));
+
+        let mut allow_clicked = false;
+        let mut retry_clicked = false;
+        let mut cancel_clicked = false;
+
+        ui.horizontal(|ui| {
+            ui.heading("Scan QR code");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_sized([80.0, 34.0], egui::Button::new("Cancel"))
+                    .clicked()
+                {
+                    cancel_clicked = true;
+                }
+            });
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Hold a QR code inside the frame. Accounts are added automatically.")
+                .small()
+                .weak(),
+        );
+        ui.add_space(10.0);
+
+        let available = ui.available_size();
+        let max_width = available.x.max(160.0);
+        let max_height = (available.y - 170.0).max(160.0);
+        let aspect = texture_info
+            .map(|(_, size)| size[0] as f32 / size[1].max(1) as f32)
+            .unwrap_or(4.0 / 3.0);
+        let (preview_w, preview_h) = if max_width / max_height > aspect {
+            (max_height * aspect, max_height)
+        } else {
+            (max_width, max_width / aspect)
+        };
+        let pad = ((max_width - preview_w) / 2.0).max(0.0);
+        ui.horizontal(|ui| {
+            if pad > 0.0 {
+                ui.add_space(pad);
+            }
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(preview_w, preview_h), egui::Sense::hover());
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 14.0, Color32::from_rgb(5, 9, 15));
+            if let Some((texture_id, _)) = texture_info {
+                painter.image(
+                    texture_id,
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                let side = (rect.width().min(rect.height()) * 0.62).max(40.0);
+                let scan_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(side, side));
+                let dim = Color32::from_rgba_unmultiplied(3, 8, 15, 90);
+                painter.rect_filled(
+                    egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x, scan_rect.min.y)),
+                    0.0,
+                    dim,
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_max(egui::pos2(rect.min.x, scan_rect.max.y), rect.max),
+                    0.0,
+                    dim,
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(rect.min.x, scan_rect.min.y),
+                        egui::pos2(scan_rect.min.x, scan_rect.max.y),
+                    ),
+                    0.0,
+                    dim,
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(scan_rect.max.x, scan_rect.min.y),
+                        egui::pos2(rect.max.x, scan_rect.max.y),
+                    ),
+                    0.0,
+                    dim,
+                );
+                let corner_stroke = egui::Stroke::new(3.0, Color32::WHITE);
+                let corner_len = (side * 0.14).clamp(14.0, 30.0);
+                let corners = [
+                    (scan_rect.left_top(), 1.0, 1.0),
+                    (scan_rect.right_top(), -1.0, 1.0),
+                    (scan_rect.left_bottom(), 1.0, -1.0),
+                    (scan_rect.right_bottom(), -1.0, -1.0),
+                ];
+                for (corner, dx, dy) in corners {
+                    painter.line_segment(
+                        [corner, corner + egui::vec2(dx * corner_len, 0.0)],
+                        corner_stroke,
+                    );
+                    painter.line_segment(
+                        [corner, corner + egui::vec2(0.0, dy * corner_len)],
+                        corner_stroke,
+                    );
+                }
+                let phase = (ctx.input(|input| input.time) as f32 * 0.6).fract();
+                let sweep_y = scan_rect.min.y + 6.0 + (side - 12.0) * phase;
+                painter.line_segment(
+                    [
+                        egui::pos2(scan_rect.min.x + 8.0, sweep_y),
+                        egui::pos2(scan_rect.max.x - 8.0, sweep_y),
+                    ],
+                    egui::Stroke::new(2.0, Color32::from_rgb(94, 234, 212)),
+                );
+            } else {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Waiting for camera…",
+                    egui::FontId::proportional(14.0),
+                    Color32::from_gray(180),
+                );
+            }
+        });
+        ui.add_space(12.0);
+
+        match &status {
+            ScanStatus::Starting => {
+                ui.label("Starting camera…");
+            }
+            ScanStatus::PermissionNeeded => {
+                ui.label("Camera access is needed to scan QR codes.");
+                if ui
+                    .add_sized(
+                        [ui.available_width().min(280.0), 40.0],
+                        egui::Button::new("Allow camera access"),
+                    )
+                    .clicked()
+                {
+                    allow_clicked = true;
+                }
+                ui.label(
+                    RichText::new(
+                        "If no prompt appears, enable Camera for easy2fa in system settings.",
+                    )
+                    .small()
+                    .weak(),
+                );
+            }
+            ScanStatus::Scanning => {
+                ui.label("Point the camera at a QR code.");
+            }
+            ScanStatus::Failed(message) => {
+                ui.colored_label(Color32::from_rgb(220, 70, 70), message);
+                if ui
+                    .add_sized([120.0, 36.0], egui::Button::new("Try again"))
+                    .clicked()
+                {
+                    retry_clicked = true;
+                }
+            }
+        }
+        if let Some(error) = &scan_error {
+            ui.add_space(6.0);
+            ui.colored_label(Color32::from_rgb(240, 130, 70), error);
+        }
+
+        if allow_clicked {
+            self.request_camera_permission_now();
+        }
+        let keep = !(cancel_clicked || retry_clicked);
+        if keep {
+            self.scan = Some(scan);
+        } else {
+            drop(scan);
+            if retry_clicked {
+                self.start_scan();
+            }
+        }
     }
 
     fn copy_code(&mut self, id: &str, ctx: egui::Context) {

@@ -26,9 +26,8 @@ enum Mode {
     ConfirmDelete,
 }
 
-struct App<'a> {
+struct App {
     vault: Vault,
-    password: &'a str,
     list_state: ListState,
     search: String,
     input: String,
@@ -37,13 +36,12 @@ struct App<'a> {
     should_quit: bool,
 }
 
-impl<'a> App<'a> {
-    fn new(vault: Vault, password: &'a str) -> Self {
+impl App {
+    fn new(vault: Vault) -> Self {
         let mut list_state = ListState::default();
         list_state.select(if vault.is_empty() { None } else { Some(0) });
         Self {
             vault,
-            password,
             list_state,
             search: String::new(),
             input: String::new(),
@@ -103,7 +101,7 @@ impl<'a> App<'a> {
                         if matches!(
                             self.vault.get(&id).map(|a| a.otp.kind),
                             Ok(OtpKind::Hotp { .. })
-                        ) && let Err(err) = self.vault.save(self.password)
+                        ) && let Err(err) = self.vault.save()
                         {
                             self.message = Some(format!("Copy succeeded, save failed: {err}"));
                         }
@@ -124,7 +122,7 @@ impl<'a> App<'a> {
             return;
         }
         match self.vault.add_from_uri(&uri) {
-            Ok(account) => match self.vault.save(self.password) {
+            Ok(account) => match self.vault.save() {
                 Ok(()) => {
                     self.message = Some(format!("Added {}", account.display_name()));
                     self.input.clear();
@@ -142,7 +140,7 @@ impl<'a> App<'a> {
             return;
         };
         match self.vault.remove(&id) {
-            Ok(account) => match self.vault.save(self.password) {
+            Ok(account) => match self.vault.save() {
                 Ok(()) => {
                     self.message = Some(format!("Removed {}", account.display_name()));
                     let len = self.filtered_indices().len();
@@ -230,14 +228,14 @@ fn copy_clipboard(text: &str) -> AnyResult<()> {
     Ok(())
 }
 
-pub fn run(vault: Vault, password: &str) -> AnyResult<()> {
+pub fn run(vault: Vault) -> AnyResult<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let result = run_loop(&mut terminal, vault, password);
+    let result = run_loop(&mut terminal, vault);
 
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
@@ -245,12 +243,8 @@ pub fn run(vault: Vault, password: &str) -> AnyResult<()> {
     result
 }
 
-fn run_loop(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    vault: Vault,
-    password: &str,
-) -> AnyResult<()> {
-    let mut app = App::new(vault, password);
+fn run_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, vault: Vault) -> AnyResult<()> {
+    let mut app = App::new(vault);
     while !app.should_quit {
         terminal.draw(|frame| draw(frame, &mut app))?;
         if event::poll(Duration::from_millis(200))?

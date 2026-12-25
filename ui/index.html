@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>easy2fa</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <script>
+    (function () {
+      try {
+        var choice = localStorage.getItem('easy2fa.theme');
+        var dark = choice === 'dark' || (choice !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-13.7-4.6L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 13.7 4.6L20 15.5M20 20v-4.5h-4.5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 19 5.8v5.7c0 4.4-2.8 7.6-7 9.5-4.2-1.9-7-5.1-7-9.5V5.8z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M10 5.8A9.5 9.5 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.7M6.2 7.2A16.7 16.7 0 0 0 2.5 12S6 18.5 12 18.5a9.2 9.2 0 0 0 4-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l2.5 2.5M13.5 9.5 16 12"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.5h6.6l1 1.5h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4.5 17 4.6-4.5 3.3 3 2.6-2.4 4.5 4.4"/></symbol>
+  </svg>
+
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img class="brand-logo" src="logo.svg" alt="" width="40" height="40">
+        <div class="brand-copy">
+          <span class="brand-name">easy2fa</span>
+          <span class="brand-sub">Authenticator</span>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-add" id="addBtn">
+        <svg class="icon"><use href="#i-plus"></use></svg>
+        <span>Add account</span>
+      </button>
+
+      <p class="nav-label">Library</p>
+      <nav class="filters" id="filters" aria-label="Filter accounts by type">
+        <button type="button" class="filter is-active" data-filter="all">
+          <span class="filter-name">All accounts</span><span class="count" data-count="all">0</span>
+        </button>
+        <button type="button" class="filter" data-filter="totp">
+          <span class="filter-name">TOTP</span><span class="count" data-count="totp">0</span>
+        </button>
+        <button type="button" class="filter" data-filter="hotp">
+          <span class="filter-name">HOTP</span><span class="count" data-count="hotp">0</span>
+        </button>
+        <button type="button" class="filter" data-filter="steam">
+          <span class="filter-name">Steam</span><span class="count" data-count="steam">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="vault-info" id="vaultInfo" title="Vault location">
+          <svg class="icon"><use href="#i-shield"></use></svg>
+          <div class="vault-copy">
+            <span class="vault-label">Local vault</span>
+            <span class="vault-path ellipsis" id="vaultPath">—</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <label class="search" for="search">
+          <svg class="icon"><use href="#i-search"></use></svg>
+          <input id="search" type="search" placeholder="Search accounts" autocomplete="off" spellcheck="false" aria-label="Search accounts">
+          <kbd>/</kbd>
+        </label>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-ghost" id="backupBtn" title="Backup &amp; restore" aria-label="Backup and restore">
+            <svg class="icon"><use href="#i-backup"></use></svg>
+            <span class="btn-label">Backup</span>
+          </button>
+          <button type="button" class="icon-btn theme-btn" id="themeBtn" aria-label="Change color theme" title="Change color theme">
+            <svg class="icon"><use href="#i-monitor"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="content" id="content">
+        <section id="errorView" class="error-view hidden" aria-live="polite">
+          <div class="error-art"><svg class="icon"><use href="#i-alert"></use></svg></div>
+          <h2>Couldn't open your vault</h2>
+          <p class="error-lead">easy2fa could not read the local vault file. Check the path and permissions, then try again.</p>
+          <code class="error-detail" id="errorMsg"></code>
+          <p class="error-path" id="errorPath"></p>
+          <button type="button" class="btn btn-primary" id="retryBtn">
+            <svg class="icon"><use href="#i-refresh"></use></svg>
+            <span>Try again</span>
+          </button>
+        </section>
+
+        <div id="mainView">
+          <div class="content-head">
+            <div>
+              <h1 id="viewTitle">All accounts</h1>
+              <p class="subtitle" id="viewSubtitle">Loading vault…</p>
+            </div>
+            <div class="legend" aria-hidden="true"><span class="legend-dot"></span>Codes refresh automatically</div>
+          </div>
+
+          <div id="grid" class="grid" role="list" aria-label="Accounts"></div>
+
+          <div id="empty" class="empty hidden">
+            <div class="empty-art"><svg class="icon"><use href="#i-key"></use></svg></div>
+            <h2 id="emptyTitle">No accounts yet</h2>
+            <p id="emptyText">Scan a QR code, paste an otpauth:// setup link or enter a secret key by hand to add your first account.</p>
+            <button type="button" class="btn btn-primary" id="emptyBtn">
+              <svg class="icon"><use href="#i-plus"></use></svg>
+              <span id="emptyBtnLabel">Add your first account</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-layer hidden" id="addModal" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <div class="modal-backdrop" data-close="addModal"></div>
+    <div class="modal" role="document">
+      <header class="modal-head">
+        <div>
+          <h2 id="addTitle">Add account</h2>
+          <p>Scan a QR code, import a setup link or enter the secret key manually.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="addModal" aria-label="Close dialog">
+          <svg class="icon"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Add method">
+        <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="scan" id="tabScan">
+          <svg class="icon"><use href="#i-camera"></use></svg><span>Scan QR</span>
+        </button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="uri" id="tabUri">Setup link</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="manual" id="tabManual">Manual entry</button>
+      </div>
+
+      <div id="scanPane" class="modal-form">
+        <div class="modal-body">
+          <div class="scan-stage" id="scanStage" data-state="idle">
+            <img id="scanPreview" class="scan-preview" alt="Live camera preview" hidden>
+            <div class="scan-placeholder" id="scanPlaceholder">
+              <div class="scan-placeholder-icon"><svg class="icon"><use href="#i-camera"></use></svg></div>
+              <p id="scanPlaceholderText">Start the camera or choose an image with a setup QR code.</p>
+            </div>
+            <div class="scan-frame" aria-hidden="true">
+              <span class="scan-corner tl"></span><span class="scan-corner tr"></span>
+              <span class="scan-corner bl"></span><span class="scan-corner br"></span>
+              <span class="scan-line"></span>
+            </div>
+          </div>
+          <p class="scan-status" id="scanStatus" aria-live="polite"></p>
+          <div class="scan-controls">
+            <label class="field scan-camera-field" for="scanCamera">
+              <span class="field-label">Camera</span>
+              <select id="scanCamera"></select>
+            </label>
+            <button type="button" class="btn btn-primary scan-toggle" id="scanToggleBtn">
+              <svg class="icon"><use href="#i-camera"></use></svg><span id="scanToggleLabel">Start camera</span>
+            </button>
+          </div>
+          <p class="form-error hidden" id="scanError" role="alert"></p>
+          <div class="scan-divider"><span>or scan from an image</span></div>
+          <div class="scan-image-row">
+            <input type="file" id="scanFileInput" accept="image/*" class="visually-hidden">
+            <button type="button" class="btn btn-ghost" id="scanFileBtn">
+              <svg class="icon"><use href="#i-image"></use></svg><span>Choose image…</span>
+            </button>
+            <span class="field-hint">PNG, JPEG, WebP, GIF or BMP screenshot or photo.</span>
+          </div>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close="addModal">Cancel</button>
+        </footer>
+      </div>
+
+      <form id="uriForm" class="modal-form hidden" novalidate>
+        <div class="modal-body">
+          <label class="field" for="uriInput">
+            <span class="field-label">otpauth:// or steam:// URI</span>
+            <textarea id="uriInput" rows="4" placeholder="otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&amp;issuer=GitHub" spellcheck="false" autocomplete="off"></textarea>
+            <span class="field-hint">Works with Google Authenticator exports and QR-code contents. Paste one URI per line to add several accounts at once.</span>
+          </label>
+          <p class="form-error hidden" id="uriError" role="alert"></p>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close="addModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add account</button>
+        </footer>
+      </form>
+
+      <form id="manualForm" class="modal-form hidden" novalidate>
+        <div class="modal-body">
+          <div class="field-row">
+            <label class="field" for="mIssuer">
+              <span class="field-label">Service <span class="optional">optional</span></span>
+              <input id="mIssuer" placeholder="GitHub" autocomplete="off">
+            </label>
+            <label class="field" for="mLabel">
+              <span class="field-label">Account</span>
+              <input id="mLabel" placeholder="alice@example.com" autocomplete="off">
+            </label>
+          </div>
+          <label class="field" for="mSecret">
+            <span class="field-label">Secret key</span>
+            <div class="input-affix">
+              <input id="mSecret" type="password" placeholder="JBSWY3DPEHPK3PXP" autocomplete="off" spellcheck="false">
+              <button type="button" class="icon-btn affix-btn" id="toggleSecret" aria-label="Show secret key" title="Show secret key">
+                <svg class="icon"><use href="#i-eye"></use></svg>
+              </button>
+            </div>
+            <span class="field-hint">Base32 key — spaces, dashes and padding are ignored.</span>
+          </label>
+          <div class="field-row three">
+            <label class="field" for="mKind">
+              <span class="field-label">Type</span>
+              <select id="mKind">
+                <option value="totp">TOTP · time based</option>
+                <option value="hotp">HOTP · counter based</option>
+                <option value="steam">Steam Guard</option>
+              </select>
+            </label>
+            <label class="field" for="mAlgorithm">
+              <span class="field-label">Algorithm</span>
+              <select id="mAlgorithm">
+                <option value="sha1">SHA-1</option>
+                <option value="sha256">SHA-256</option>
+                <option value="sha512">SHA-512</option>
+              </select>
+            </label>
+            <label class="field" for="mDigits">
+              <span class="field-label">Digits</span>
+              <input id="mDigits" type="number" min="5" max="8" step="1" value="6" inputmode="numeric">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field" for="mPeriod" id="periodField">
+              <span class="field-label">Period (seconds)</span>
+              <input id="mPeriod" type="number" min="1" step="1" value="30" inputmode="numeric">
+            </label>
+            <label class="field hidden" for="mCounter" id="counterField">
+              <span class="field-label">Initial counter</span>
+              <input id="mCounter" type="number" min="0" step="1" value="0" inputmode="numeric">
+            </label>
+          </div>
+          <p class="form-error hidden" id="manualError" role="alert"></p>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close="addModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add account</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-layer hidden" id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+    <div class="modal-backdrop" data-close="backupModal"></div>
+    <div class="modal modal-wide" role="document">
+      <header class="modal-head">
+        <div>
+          <h2 id="backupTitle">Backup &amp; restore</h2>
+          <p>Move accounts between devices with otpauth:// URIs or a JSON backup.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close="backupModal" aria-label="Close dialog">
+          <svg class="icon"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="callout warn">
+          <svg class="icon"><use href="#i-alert"></use></svg>
+          <div><strong>This backup is not encrypted.</strong> It contains the raw secrets of every account. Store it somewhere safe and delete it when you are done.</div>
+        </div>
+        <label class="field" for="backupText">
+          <span class="field-label">Backup data</span>
+          <textarea id="backupText" rows="10" spellcheck="false" autocomplete="off" placeholder="otpauth://totp/..."></textarea>
+          <span class="field-hint">To restore, replace this text with an exported URI list or JSON backup, then choose Import. Importing merges accounts and never deletes existing ones.</span>
+        </label>
+        <p class="form-error hidden" id="backupError" role="alert"></p>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="backupCopyBtn">
+          <svg class="icon"><use href="#i-copy"></use></svg><span>Copy all</span>
+        </button>
+        <div class="foot-spacer"></div>
+        <button type="button" class="btn btn-ghost" data-close="backupModal">Close</button>
+        <button type="button" class="btn btn-primary" id="backupImportBtn">Import</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

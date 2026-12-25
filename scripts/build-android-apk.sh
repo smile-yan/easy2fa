@@ -33,7 +33,7 @@ for abi in "${ABIS[@]}"; do
 done
 
 echo "==> Building native libraries for: ${ABIS[*]}"
-cargo ndk "${ARGS[@]}" -o "$OUT" build --release --locked \
+cargo ndk -P 24 "${ARGS[@]}" -o "$OUT" build --release --locked \
   --manifest-path "$ROOT/Cargo.toml" \
   -p easy2fa-app --no-default-features --features android
 

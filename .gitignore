@@ -10,3 +10,4 @@ mobile/android/app/build/
 *.xcodeproj/
 mobile/android/local.properties
 .DS_Store
+src-tauri/gen/

@@ -24,9 +24,6 @@ pub enum Error {
     #[error("account not found: {0}")]
     AccountNotFound(String),
 
-    #[error("wrong password or corrupted vault")]
-    DecryptFailed,
-
     #[error("invalid vault file: {0}")]
     InvalidVault(String),
 

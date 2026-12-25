@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Cross-platform egui GUI for easy2fa (macOS / Linux / Windows / Android / iOS)"
+description = "egui GUI for easy2fa on Android and iOS (the desktop app uses Tauri in src-tauri)"
 
 [lib]
 # On Android this is loaded by NativeActivity as libeasy2fa_app.so.
@@ -19,6 +19,7 @@ required-features = ["desktop"]
 
 [dependencies]
 easy2fa-core.workspace = true
+easy2fa-scan.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "links", "clipboard"] }
 winit = "0.30.13"
 

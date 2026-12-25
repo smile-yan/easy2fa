@@ -1,4 +1,8 @@
-//! Encrypted vault storage and account management.
+//! Local vault storage and account management.
+//!
+//! Accounts are stored as plain JSON so the app can be used without a master
+//! password. On Unix the vault file is created with `0600` permissions, and
+//! writes are atomic.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,7 +10,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::crypto::{self, KdfParams};
 use crate::error::{Error, Result};
 use crate::otp::{OtpCode, OtpConfig, OtpKind};
 use crate::otpauth::{self, ParsedOtp};
@@ -101,11 +104,10 @@ fn default_schema() -> u32 {
     1
 }
 
-/// An unlocked, in-memory vault tied to a file path.
+/// An in-memory vault tied to a file path.
 #[derive(Debug)]
 pub struct Vault {
     path: PathBuf,
-    kdf: KdfParams,
     accounts: Vec<Account>,
 }
 
@@ -113,21 +115,12 @@ impl Vault {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
-            kdf: KdfParams::default(),
             accounts: Vec::new(),
         }
     }
 
     pub fn path(&self) -> &Path {
         &self.path
-    }
-
-    pub fn kdf(&self) -> KdfParams {
-        self.kdf
-    }
-
-    pub fn set_kdf(&mut self, kdf: KdfParams) {
-        self.kdf = kdf;
     }
 
     pub fn accounts(&self) -> &[Account] {
@@ -142,29 +135,43 @@ impl Vault {
         path.as_ref().is_file()
     }
 
-    /// Create a new empty encrypted vault on disk.
-    pub fn create(path: impl Into<PathBuf>, password: &str) -> Result<Self> {
+    /// Create a new empty vault on disk.
+    pub fn create(path: impl Into<PathBuf>) -> Result<Self> {
         let vault = Self::new(path);
-        vault.save(password)?;
+        vault.save()?;
         Ok(vault)
     }
 
-    /// Open and decrypt an existing vault.
-    pub fn open(path: impl Into<PathBuf>, password: &str) -> Result<Self> {
+    /// Open an existing vault, or create an empty one if it does not exist yet.
+    pub fn open_or_create(path: impl Into<PathBuf>) -> Result<Self> {
+        let path = path.into();
+        if path.is_file() {
+            Self::open(path)
+        } else {
+            Self::create(path)
+        }
+    }
+
+    /// Open an existing vault.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
         let path = path.into();
         let bytes = fs::read(&path)?;
-        let kdf = crypto::kdf_params(&bytes)?;
-        let plaintext = crypto::decrypt(&bytes, password)?;
-        let data: VaultData = serde_json::from_slice(&plaintext)?;
+        if bytes.starts_with(b"EASY2FA\x01") {
+            return Err(Error::InvalidVault(
+                "this vault was encrypted by an older version and requires a password; \
+                 remove the file to start a fresh vault"
+                    .into(),
+            ));
+        }
+        let data: VaultData = serde_json::from_slice(&bytes)?;
         Ok(Self {
             path,
-            kdf,
             accounts: data.accounts,
         })
     }
 
-    /// Encrypt and atomically write the vault to disk.
-    pub fn save(&self, password: &str) -> Result<()> {
+    /// Atomically write the vault to disk with owner-only permissions.
+    pub fn save(&self) -> Result<()> {
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -174,11 +181,10 @@ impl Vault {
             schema: default_schema(),
             accounts: self.accounts.clone(),
         };
-        let plaintext = serde_json::to_vec(&data)?;
-        let encrypted = crypto::encrypt(&plaintext, password, self.kdf)?;
+        let json = serde_json::to_vec_pretty(&data)?;
 
         let tmp = self.path.with_extension("tmp");
-        fs::write(&tmp, &encrypted)?;
+        fs::write(&tmp, &json)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -329,13 +335,7 @@ mod tests {
     use crate::otp::{Algorithm, Secret};
 
     fn fast_vault(path: impl Into<PathBuf>) -> Vault {
-        let mut v = Vault::new(path);
-        v.set_kdf(KdfParams {
-            memory_kib: 32,
-            time_cost: 1,
-            parallelism: 1,
-        });
-        v
+        Vault::new(path)
     }
 
     fn sample_account(issuer: &str, label: &str) -> Account {
@@ -360,16 +360,15 @@ mod tests {
         let account = sample_account("GitHub", "octocat");
         let id = account.id.clone();
         vault.add(account).unwrap();
-        vault.save("master-password").unwrap();
+        vault.save().unwrap();
 
-        let mut loaded = Vault::open(&path, "master-password").unwrap();
+        let mut loaded = Vault::open(&path).unwrap();
         assert_eq!(loaded.accounts().len(), 1);
         assert_eq!(loaded.code(&id, 1_000_000).unwrap().value.len(), 6);
-        assert!(Vault::open(&path, "bad").is_err());
 
         loaded.rename(&id, "GitHub", "octocat-work").unwrap();
-        loaded.save("master-password").unwrap();
-        let mut reloaded = Vault::open(&path, "master-password").unwrap();
+        loaded.save().unwrap();
+        let mut reloaded = Vault::open(&path).unwrap();
         assert_eq!(reloaded.get(&id).unwrap().label, "octocat-work");
         assert_eq!(reloaded.remove(&id).unwrap().id, id);
         assert!(reloaded.is_empty());

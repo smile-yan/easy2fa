@@ -1,0 +1,27 @@
+[package]
+name = "easy2fa-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Tauri 2 desktop GUI for easy2fa (macOS / Linux / Windows)"
+
+[lib]
+name = "easy2fa_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "easy2fa-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+easy2fa-core.workspace = true
+easy2fa-scan.workspace = true
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+arboard = "3"
+base64 = "0.22"

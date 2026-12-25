@@ -1,0 +1,53 @@
+[package]
+name = "easy2fa-scan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Camera capture and QR-code decoding shared by easy2fa desktop and mobile apps"
+
+[dependencies]
+rqrr = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+qrcode = { version = "0.14", default-features = false }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.5"
+ndk = { version = "0.9.0", features = ["api-level-24", "media"] }
+ndk-sys = "0.6.0"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+objc2 = "0.6.5"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "alloc",
+    "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutputBase",
+    "AVCaptureSession",
+    "AVCaptureSessionPreset",
+    "AVCaptureVideoDataOutput",
+    "AVMediaFormat",
+    "block2",
+    "dispatch2",
+] }
+objc2-core-foundation = "0.3.2"
+objc2-core-media = { version = "0.3.2", features = ["CMSampleBuffer", "CMBase", "CMFormatDescription", "objc2-core-video"] }
+objc2-core-video = { version = "0.3.2", features = ["CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVBase", "CVReturn"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "alloc",
+    "NSObject",
+    "NSString",
+    "NSDictionary",
+    "NSArray",
+    "NSValue",
+    "objc2-core-foundation",
+] }

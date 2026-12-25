@@ -51,6 +51,7 @@ cat > "$APP/Info.plist" <<EOF
   <key>MinimumOSVersion</key><string>13.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+  <key>NSCameraUsageDescription</key><string>easy2fa uses the camera to scan QR codes when adding two-factor accounts.</string>
   <key>UILaunchScreen</key><dict/>
   <key>UISupportedInterfaceOrientations</key>
   <array>

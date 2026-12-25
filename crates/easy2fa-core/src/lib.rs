@@ -4,14 +4,13 @@
 //!
 //! - RFC 4226 HOTP, RFC 6238 TOTP (SHA-1 / SHA-256 / SHA-512) and Steam Guard codes
 //! - `otpauth://` provisioning URI parsing and generation
-//! - AES-256-GCM encrypted vault with Argon2id key derivation
+//! - Local JSON vault storage (no master password required)
 //! - Base32 helpers and plaintext backup import/export
 //!
 //! No OS-specific APIs are used, so this crate compiles on macOS, Linux, Windows,
 //! Android, iOS and WebAssembly/WASI.
 
 pub mod base32;
-pub mod crypto;
 pub mod error;
 pub mod otp;
 pub mod otpauth;

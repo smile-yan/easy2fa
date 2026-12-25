@@ -22,7 +22,7 @@ for abi in "${ABIS[@]}"; do
   ARGS+=(-t "$abi")
 done
 
-cargo ndk "${ARGS[@]}" -o "$OUT" build --release \
+cargo ndk -P 24 "${ARGS[@]}" -o "$OUT" build --release \
   --manifest-path "$ROOT/Cargo.toml" \
   -p easy2fa-app --no-default-features --features android
 

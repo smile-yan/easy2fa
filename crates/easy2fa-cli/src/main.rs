@@ -18,17 +18,13 @@ type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
 #[command(
     name = "easy2fa",
     version,
-    about = "Cross-platform 2FA authenticator (TOTP / HOTP / Steam) with an encrypted vault",
+    about = "Cross-platform 2FA authenticator (TOTP / HOTP / Steam) with a local vault",
     long_about = None
 )]
 struct Cli {
-    /// Path to the encrypted vault file.
+    /// Path to the vault file.
     #[arg(short, long, global = true, env = "EASY2FA_VAULT")]
     vault: Option<PathBuf>,
-
-    /// Master password (prefer interactive input or EASY2FA_PASS for safety).
-    #[arg(short, long, global = true, env = "EASY2FA_PASS")]
-    password: Option<String>,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -98,7 +94,7 @@ impl From<AlgorithmArg> for Algorithm {
 
 #[derive(Debug, Clone, Subcommand)]
 enum Commands {
-    /// Create a new encrypted vault.
+    /// Create a new empty vault (created automatically when needed).
     Init,
     /// Add an account from an otpauth:// URI or explicit parameters.
     Add(AddArgs),
@@ -163,36 +159,9 @@ fn default_vault_path() -> PathBuf {
     }
 }
 
-fn read_password(cli: &Cli, confirm: bool) -> AnyResult<String> {
-    if let Some(password) = &cli.password {
-        return Ok(password.clone());
-    }
-    let password = rpassword::prompt_password("Master password: ")?;
-    if confirm {
-        let again = rpassword::prompt_password("Confirm password: ")?;
-        if password != again {
-            return Err("passwords do not match".into());
-        }
-    }
-    Ok(password)
-}
-
-fn open_vault(cli: &Cli, create_if_missing: bool) -> AnyResult<(Vault, String)> {
+fn open_vault(cli: &Cli) -> AnyResult<Vault> {
     let path = cli.vault.clone().unwrap_or_else(default_vault_path);
-    let password = read_password(cli, false)?;
-    let vault = if path.exists() {
-        Vault::open(&path, &password)?
-    } else if create_if_missing {
-        println!("Creating new vault at {}", path.display());
-        Vault::create(&path, &password)?
-    } else {
-        return Err(format!(
-            "vault not found at {}; run `easy2fa init` first",
-            path.display()
-        )
-        .into());
-    };
-    Ok((vault, password))
+    Ok(Vault::open_or_create(path)?)
 }
 
 fn copy_to_clipboard(text: &str) -> AnyResult<()> {
@@ -251,8 +220,7 @@ fn main() -> AnyResult<()> {
             if path.exists() {
                 return Err(format!("vault already exists at {}", path.display()).into());
             }
-            let password = read_password(&cli, true)?;
-            let vault = Vault::create(&path, &password)?;
+            let vault = Vault::create(&path)?;
             println!(
                 "Created empty vault at {} ({} accounts)",
                 path.display(),
@@ -261,13 +229,13 @@ fn main() -> AnyResult<()> {
         }
         Commands::Add(args) => {
             let account = build_account(&args)?;
-            let (mut vault, password) = open_vault(&cli, false)?;
+            let mut vault = open_vault(&cli)?;
             vault.add(account.clone())?;
-            vault.save(&password)?;
+            vault.save()?;
             println!("Added {} [{}]", account.display_name(), account.id);
         }
         Commands::List => {
-            let (vault, _) = open_vault(&cli, false)?;
+            let vault = open_vault(&cli)?;
             if vault.is_empty() {
                 println!("Vault is empty. Add an account with `easy2fa add <otpauth://...>`.");
                 return Ok(());
@@ -288,7 +256,7 @@ fn main() -> AnyResult<()> {
             }
         }
         Commands::Code { account, copy } => {
-            let (mut vault, password) = open_vault(&cli, false)?;
+            let mut vault = open_vault(&cli)?;
             let code = vault.consume(&account, now())?;
             if copy {
                 copy_to_clipboard(&code.value)?;
@@ -301,11 +269,11 @@ fn main() -> AnyResult<()> {
             }
             // HOTP counter changes must be persisted.
             if matches!(vault.get(&account)?.otp.kind, OtpKind::Hotp { .. }) {
-                vault.save(&password)?;
+                vault.save()?;
             }
         }
         Commands::Verify { account, code } => {
-            let (mut vault, password) = open_vault(&cli, false)?;
+            let mut vault = open_vault(&cli)?;
             let timestamp = now();
             let period = vault.get(&account)?.otp.kind.period().unwrap_or(30) as i64;
             let found = (-1..=1i64).any(|delta| {
@@ -320,7 +288,7 @@ fn main() -> AnyResult<()> {
                 let id = vault.get(&account)?.id.clone();
                 if matches!(vault.get(&account)?.otp.kind, OtpKind::Hotp { .. }) {
                     vault.consume(&id, timestamp)?;
-                    vault.save(&password)?;
+                    vault.save()?;
                 }
             } else {
                 println!("Code INVALID");
@@ -328,8 +296,8 @@ fn main() -> AnyResult<()> {
             }
         }
         Commands::Tui => {
-            let (vault, password) = open_vault(&cli, false)?;
-            tui::run(vault, &password)?;
+            let vault = open_vault(&cli)?;
+            tui::run(vault)?;
         }
         Commands::Import { path, stdin } => {
             let text = if stdin || path.as_os_str() == "-" {
@@ -337,18 +305,18 @@ fn main() -> AnyResult<()> {
             } else {
                 fs::read_to_string(&path)?
             };
-            let (mut vault, password) = open_vault(&cli, false)?;
+            let mut vault = open_vault(&cli)?;
             let count = if text.trim_start().starts_with('{') {
                 vault.import_json(&text)?
             } else {
                 vault.import_uris(&text)?
             };
-            vault.save(&password)?;
+            vault.save()?;
             println!("Imported {count} account(s)");
         }
         Commands::Export { output, path, json } => {
             let output = output.or(path);
-            let (vault, _) = open_vault(&cli, false)?;
+            let vault = open_vault(&cli)?;
             let content = if json {
                 eprintln!("Warning: JSON export contains unencrypted secrets.");
                 vault.export_json()?
@@ -376,9 +344,9 @@ fn main() -> AnyResult<()> {
             }
         }
         Commands::Remove { account } => {
-            let (mut vault, password) = open_vault(&cli, false)?;
+            let mut vault = open_vault(&cli)?;
             let removed = vault.remove(&account)?;
-            vault.save(&password)?;
+            vault.save()?;
             println!("Removed {}", removed.display_name());
         }
         Commands::Rename {
@@ -386,9 +354,9 @@ fn main() -> AnyResult<()> {
             issuer,
             label,
         } => {
-            let (mut vault, password) = open_vault(&cli, false)?;
+            let mut vault = open_vault(&cli)?;
             vault.rename(&account, &issuer, &label)?;
-            vault.save(&password)?;
+            vault.save()?;
             println!("Renamed to {issuer} ({label})");
         }
     }

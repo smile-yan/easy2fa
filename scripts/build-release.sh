@@ -21,16 +21,16 @@ build_musl() {
 }
 
 echo "==> macOS arm64 (CLI + GUI)"
-cargo build --release --manifest-path "$ROOT/Cargo.toml" --target aarch64-apple-darwin -p easy2fa -p easy2fa-app
+cargo build --release --manifest-path "$ROOT/Cargo.toml" --target aarch64-apple-darwin -p easy2fa -p easy2fa-desktop
 mkdir -p "$DIST/macos-aarch64"
 cp "$ROOT/target/aarch64-apple-darwin/release/easy2fa" "$DIST/macos-aarch64/"
-cp "$ROOT/target/aarch64-apple-darwin/release/easy2fa-app" "$DIST/macos-aarch64/"
+cp "$ROOT/target/aarch64-apple-darwin/release/easy2fa-desktop" "$DIST/macos-aarch64/"
 
 echo "==> macOS x86_64 (CLI + GUI)"
-cargo build --release --manifest-path "$ROOT/Cargo.toml" --target x86_64-apple-darwin -p easy2fa -p easy2fa-app
+cargo build --release --manifest-path "$ROOT/Cargo.toml" --target x86_64-apple-darwin -p easy2fa -p easy2fa-desktop
 mkdir -p "$DIST/macos-x86_64"
 cp "$ROOT/target/x86_64-apple-darwin/release/easy2fa" "$DIST/macos-x86_64/"
-cp "$ROOT/target/x86_64-apple-darwin/release/easy2fa-app" "$DIST/macos-x86_64/"
+cp "$ROOT/target/x86_64-apple-darwin/release/easy2fa-desktop" "$DIST/macos-x86_64/"
 
 echo "==> Linux x86_64 musl static (CLI)"
 build_musl x86_64-unknown-linux-musl

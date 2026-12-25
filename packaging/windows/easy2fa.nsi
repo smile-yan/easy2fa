@@ -16,7 +16,7 @@
 !endif
 
 !define APP_NAME "easy2fa"
-!define APP_EXE "easy2fa-app.exe"
+!define APP_EXE "easy2fa-desktop.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\easy2fa"
 
 Name "easy2fa ${VERSION}"
@@ -37,7 +37,7 @@ Section "easy2fa (CLI + GUI)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "${ROOT}\target\${TARGET}\release\easy2fa.exe"
-  File "${ROOT}\target\${TARGET}\release\easy2fa-app.exe"
+  File "${ROOT}\target\${TARGET}\release\easy2fa-desktop.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\easy2fa"
@@ -58,7 +58,7 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\easy2fa.exe"
-  Delete "$INSTDIR\easy2fa-app.exe"
+  Delete "$INSTDIR\easy2fa-desktop.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
