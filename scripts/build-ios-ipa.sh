@@ -2,8 +2,14 @@
 # Build the easy2fa iOS app through Tauri mobile and copy the .ipa into dist/.
 #
 # The app is the Tauri 2 iOS project in src-tauri/gen/apple (create it once with
-# `cargo tauri ios init`). Signing uses the DEVELOPMENT_TEAM baked into the
-# generated Xcode project; re-run `cargo tauri ios init` to change the team.
+# `cargo tauri ios init`).
+#
+# Signing: when IOS_SIGN_IDENTITY is set (the release workflow imports the
+# certificate and provisioning profile from its IOS_* secrets first and passes
+# the team to `cargo tauri` as APPLE_DEVELOPMENT_TEAM) the archive is signed
+# and exported through Xcode. Without it the build runs unsigned (`--no-sign`),
+# which needs no certificate and lets CI prove the iOS build, but the resulting
+# IPA cannot be installed on a device.
 #
 # Optional:
 #   EASY2FA_BUILD=debug|release   (default: release)
@@ -29,20 +35,31 @@ if ! command -v cargo >/dev/null 2>&1 || ! cargo tauri --version >/dev/null 2>&1
     exit 1
 fi
 
-ARGS=()
+# The subcommand stays in the array so it is never empty: macOS ships bash 3.2,
+# where "${ARGS[@]}" on an empty array aborts under `set -u`.
+ARGS=(ios build)
 if [[ "$MODE" == "debug" ]]; then
     ARGS+=(--debug)
+fi
+if [[ -z "${IOS_SIGN_IDENTITY:-}" ]]; then
+    ARGS+=(--no-sign)
+    echo "==> No IOS_SIGN_IDENTITY set: building an unsigned IPA"
 fi
 
 echo "==> Building $MODE iOS app with Tauri"
 (
     cd "$ROOT/src-tauri"
-    cargo tauri ios build "${ARGS[@]}"
+    cargo tauri "${ARGS[@]}"
 )
 
-IPA="$(find "$ROOT/src-tauri/gen/apple" "$ROOT/src-tauri/target" -name '*.ipa' 2>/dev/null | sort | tail -1)"
+# `cargo tauri ios build` writes gen/apple/build/<arch>/<app>.ipa for the default
+# aarch64 device target. Look only in that directory so a stale IPA left there by
+# another target is never picked; `find` exits non-zero when the directory is
+# missing, so keep that from aborting silently.
+BUILD_DIR="$ROOT/src-tauri/gen/apple/build/arm64"
+IPA="$(find "$BUILD_DIR" -name '*.ipa' 2>/dev/null | tail -1 || true)"
 if [[ -z "$IPA" ]]; then
-    echo "Could not find the built .ipa under src-tauri/gen/apple or src-tauri/target" >&2
+    echo "Could not find the built .ipa under src-tauri/gen/apple/build/arm64" >&2
     exit 1
 fi
 

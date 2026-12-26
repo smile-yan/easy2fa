@@ -415,6 +415,9 @@ jobs:
           identity="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/"/ {print $2; exit}')"
           echo "IOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "IOS_PROVISIONING_PROFILE=$RUNNER_TEMP/profile.mobileprovision" >> "$GITHUB_ENV"
+          # `cargo tauri ios build` reads the team from this variable and writes
+          # DEVELOPMENT_TEAM into the generated Xcode project before archiving.
+          echo "APPLE_DEVELOPMENT_TEAM=$IOS_TEAM_ID" >> "$GITHUB_ENV"
 
       - name: Build IPA
         run: ./scripts/build-ios-ipa.sh
