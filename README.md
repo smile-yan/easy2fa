@@ -131,8 +131,8 @@ export ANDROID_NDK_HOME="$HOME/Library/Android/sdk/ndk/<version>"
 ./scripts/build-android-apk.sh                # -> dist/easy2fa-<version>-android.apk
 
 # iOS IPA（需要 macOS + Xcode、CocoaPods 与 aarch64-apple-ios 目标）
+# Xcode 工程已提交在 src-tauri/gen/apple，缺失时才需要 `cargo tauri ios init`
 rustup target add aarch64-apple-ios
-cd src-tauri && cargo tauri ios init          # 首次生成 gen/ios 工程（选择开发团队）
 ./scripts/build-ios-ipa.sh                    # -> dist/easy2fa-<version>-ios.ipa
 
 # 桌面安装包（先 cargo build --release -p easy2fa -p easy2fa-desktop）
@@ -148,8 +148,8 @@ makensis /DVERSION=<version> /DOUTDIR=dist packaging/windows/easy2fa.nsi  # -> W
 
 | 平台 | 产物 | 安装 / 使用方式 |
 | --- | --- | --- |
-| Android | `easy2fa-<ver>-android.apk` | 直接侧载安装；清单已声明 `CAMERA` 权限，首次扫码时由系统请求授权。默认以 Android debug 密钥签名；在仓库配置 `ANDROID_KEYSTORE_PATH`（base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后 Release 流程改用正式密钥 |
-| iOS | `easy2fa-<ver>-ios.ipa` | 由 Tauri 2 生成的 Xcode 工程构建（`gen/ios`），签名使用初始化时选择的开发团队；Release 流程可通过 `IOS_CERT_P12_BASE64`、`IOS_CERT_PASSWORD`、`IOS_PROVISIONING_PROFILE_BASE64`、`IOS_TEAM_ID` 配置签名证书 |
+| Android | `easy2fa-<ver>-android.apk` | 直接侧载安装；清单已声明 `CAMERA` 权限，首次扫码时由系统请求授权。默认以 Android debug 密钥签名（密钥随构建机器而异，覆盖安装旧版本会因签名不一致被拒绝）；在仓库配置 `ANDROID_KEYSTORE_PATH`（base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后 Release 流程改用正式密钥 |
+| iOS | `easy2fa-<ver>-ios.ipa` | 由 Tauri 2 生成的 Xcode 工程构建（`src-tauri/gen/apple`，最低 iOS 15）。未配置签名时产出**未签名 IPA**，只能证明构建通过，无法安装到设备；在仓库配置 `IOS_CERT_P12_BASE64`、`IOS_CERT_PASSWORD`、`IOS_PROVISIONING_PROFILE_BASE64`、`IOS_TEAM_ID` 后 Release 流程产出签名 IPA |
 | macOS | `easy2fa-<ver>-macos-arm64.dmg` / `-macos-x86_64.dmg` | 挂载 DMG 后将 `easy2fa.app`（内含 Tauri 桌面端 `easy2fa-desktop` 与图标，Info.plist 含 `NSCameraUsageDescription`）拖入 Applications，附带 `easy2fa` CLI（ad-hoc 签名，未做 Apple 公证）；首次使用相机时系统会请求摄像头权限 |
 | Linux | `easy2fa_<ver>_amd64.deb` | `sudo apt install ./easy2fa_<ver>_amd64.deb`；运行时需要 `libwebkit2gtk-4.1-0`、`libgtk-3-0`、`librsvg2-2`（已写入 Depends）；另提供 x86_64 / aarch64 静态 CLI tar.gz |
 | Windows | `easy2fa-<ver>-windows-x64-setup.exe` | NSIS 安装向导，安装 CLI + Tauri 桌面端、开始菜单与桌面快捷方式（依赖系统自带的 WebView2 Runtime） |

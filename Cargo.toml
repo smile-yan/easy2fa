@@ -14,7 +14,6 @@ rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 authors = ["easy2fa contributors"]
 repository = "https://github.com/smile-yan/easy2fa"
-description = "Cross-platform 2FA authenticator (TOTP / HOTP / Steam) with a local vault"
 
 [workspace.dependencies]
 easy2fa-core = { path = "crates/easy2fa-core", version = "0.1.2" }

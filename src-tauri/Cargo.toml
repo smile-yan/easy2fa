@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Tauri 2 GUI for easy2fa (desktop + Android/iOS via Tauri mobile)"
 
 [lib]
@@ -34,3 +36,8 @@ tauri-plugin-barcode-scanner = "2"
 easy2fa-scan.workspace = true
 arboard = "3"
 base64 = "0.22"
+
+# The scanner plugin is unused on desktop by design (see above), and the lint
+# cannot target a single dependency, so allow it for this crate only.
+[lints.cargo]
+unused_dependencies = "allow"
