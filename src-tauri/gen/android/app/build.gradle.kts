@@ -38,6 +38,11 @@ android {
             }
         }
         getByName("release") {
+            // Without the ANDROID_KEYSTORE_* variables there is no release keystore,
+            // so sign with the debug key to keep the release APK installable.
+            // scripts/build-android-apk.sh appends a block that switches to the
+            // release keystore when those variables are set.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                enable = true
             }

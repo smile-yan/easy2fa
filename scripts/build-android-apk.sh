@@ -40,13 +40,15 @@ for abi in $ABIS; do
     esac
 done
 
-# Release signing: inject a signing config into the generated Gradle project
-# when keystore secrets are provided (debug builds use the debug key
-# automatically). The block is managed between markers and skipped when the
-# keystore env vars are absent.
+# Release signing: app/build.gradle.kts signs the release build type with the
+# debug key, so the APK stays installable when no keystore is configured. When
+# keystore secrets are provided, inject a signing config into the Gradle project
+# that switches release builds to that keystore. The block is managed between
+# markers and removed again when the env vars are absent.
 GRADLE_FILE="$ROOT/src-tauri/gen/android/app/build.gradle.kts"
-BEGIN="# BEGIN easy2fa release signing (managed by scripts/build-android-apk.sh)"
-END="# END easy2fa release signing"
+# `//` markers: the Gradle file is Kotlin DSL, where `#` is not a comment.
+BEGIN="// BEGIN easy2fa release signing (managed by scripts/build-android-apk.sh)"
+END="// END easy2fa release signing"
 if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then
     if ! grep -q "$BEGIN" "$GRADLE_FILE"; then
         cat >> "$GRADLE_FILE" <<EOF
@@ -72,10 +74,15 @@ EOF
     fi
     echo "==> Release builds will sign with the keystore from ANDROID_KEYSTORE_PATH"
 else
-    # Drop a previously injected block when signing secrets are gone.
+    # Drop a previously injected block when signing secrets are gone. The block
+    # starts right after the last line of the file, with or without a blank
+    # line in between depending on whether that line ended with a newline.
+    # Perl reads the markers from the environment so their `//` cannot be
+    # mistaken for the s/// delimiters.
     if grep -q "$BEGIN" "$GRADLE_FILE" 2>/dev/null; then
-        perl -0777 -i -pe "s/\n\n\Q$BEGIN\E.*?\Q$END\E\n//s" "$GRADLE_FILE"
+        BEGIN="$BEGIN" END="$END" perl -0777 -i -pe 's/\n?\Q$ENV{BEGIN}\E.*?\Q$ENV{END}\E\n//s' "$GRADLE_FILE"
     fi
+    echo "==> No ANDROID_KEYSTORE_PATH set: $MODE APK will be signed with the debug key"
 fi
 
 ARGS=(--apk)
