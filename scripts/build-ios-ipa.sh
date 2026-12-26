@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the easy2fa iOS app through Tauri mobile and copy the .ipa into dist/.
 #
-# The app is the Tauri 2 iOS project in src-tauri/gen/ios (create it once with
+# The app is the Tauri 2 iOS project in src-tauri/gen/apple (create it once with
 # `cargo tauri ios init`). Signing uses the DEVELOPMENT_TEAM baked into the
 # generated Xcode project; re-run `cargo tauri ios init` to change the team.
 #
@@ -19,8 +19,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "iOS builds require macOS with Xcode." >&2
     exit 1
 fi
-if [[ ! -d "$ROOT/src-tauri/gen/ios" ]]; then
-    echo "src-tauri/gen/ios does not exist yet." >&2
+if [[ ! -d "$ROOT/src-tauri/gen/apple" ]]; then
+    echo "src-tauri/gen/apple does not exist yet." >&2
     echo "Create the iOS project once with: cargo tauri ios init" >&2
     exit 1
 fi
@@ -40,9 +40,9 @@ echo "==> Building $MODE iOS app with Tauri"
     cargo tauri ios build "${ARGS[@]}"
 )
 
-IPA="$(find "$ROOT/src-tauri/gen/ios" "$ROOT/src-tauri/target" -name '*.ipa' 2>/dev/null | sort | tail -1)"
+IPA="$(find "$ROOT/src-tauri/gen/apple" "$ROOT/src-tauri/target" -name '*.ipa' 2>/dev/null | sort | tail -1)"
 if [[ -z "$IPA" ]]; then
-    echo "Could not find the built .ipa under src-tauri/gen/ios or src-tauri/target" >&2
+    echo "Could not find the built .ipa under src-tauri/gen/apple or src-tauri/target" >&2
     exit 1
 fi
 
