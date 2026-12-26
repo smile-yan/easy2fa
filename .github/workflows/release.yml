@@ -320,7 +320,9 @@ jobs:
       - name: Set up Android SDK / NDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
+          # Keep in step with compileSdk in src-tauri/gen/android/app/build.gradle.kts
+          # and the build-tools version AGP 9.5 resolves by default.
+          packages: 'platforms;android-37.0 build-tools;36.0.0 ndk;26.1.10909125'
 
       - name: Export Android environment
         run: |
