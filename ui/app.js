@@ -145,10 +145,10 @@
     } catch (err) {
       if (!state.loaded) {
         state.loaded = true;
-        state.error = String(err);
+        state.error = describeError(err);
         render();
       } else if (!silent) {
-        showToast(String(err), 'error');
+        showToast(describeError(err), 'error');
       }
     } finally {
       state.refreshing = false;
@@ -226,6 +226,22 @@
   function showFormError(element, message) {
     element.textContent = message;
     element.classList.remove('hidden');
+  }
+
+  /// Tauri mobile plugin commands reject with `{ message }` objects instead of
+  /// Error instances, so `String(err)` would render as "[object Object]".
+  function describeError(err) {
+    if (err == null) return 'Unknown error';
+    if (typeof err === 'string') return err;
+    if (typeof err === 'object') {
+      if (typeof err.message === 'string' && err.message) return err.message;
+      try {
+        return JSON.stringify(err);
+      } catch (_) {
+        /* fall through */
+      }
+    }
+    return String(err);
   }
 
   function hideFormError(element) {
@@ -551,7 +567,7 @@
       }
       await refresh({ silent: true });
     } catch (err) {
-      showToast(String(err), 'error');
+      showToast(describeError(err), 'error');
     } finally {
       state.copyingId = null;
     }
@@ -567,7 +583,7 @@
       dom.addBtn.focus();
     } catch (err) {
       state.pendingDelete = null;
-      showToast(String(err), 'error');
+      showToast(describeError(err), 'error');
       render();
     }
   }
@@ -626,7 +642,7 @@
       clearTimeout(scan.timer);
       scan.timer = null;
     }
-    if (wasBusy) {
+    if (wasBusy && !IS_MOBILE) {
       call('scan_stop').catch(() => {});
     }
     resetScanControls();
@@ -713,7 +729,7 @@
         scan.active = false;
         resetScanControls();
         resetScanStage();
-        showFormError(dom.scanError, String(err));
+        showFormError(dom.scanError, describeError(err));
       }
     } finally {
       if (token === scan.token) {
@@ -730,12 +746,30 @@
   /// Mobile scan: hand off to the native barcode-scanner plugin and import
   /// the scanned payload through the regular `add_uris` command.
   async function startMobileScan() {
+    const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+    if (typeof invoke !== 'function') {
+      showFormError(dom.scanError, 'Tauri bridge is unavailable');
+      return;
+    }
     const token = ++scan.token;
     scan.busy = true;
     dom.scanToggleBtn.disabled = true;
     setScanStage('starting', 'Opening the camera…');
     try {
-      const scanned = await window.__TAURI__.core.invoke('plugin:barcode-scanner|scan', {
+      // The native plugin requires the runtime camera permission to be granted
+      // before `scan`; requesting it here also covers already-granted installs.
+      const permission = await invoke('plugin:barcode-scanner|request_permissions', {
+        permissions: ['camera'],
+      });
+      if (token !== scan.token) return;
+      if (!permission || permission.camera !== 'granted') {
+        showFormError(
+          dom.scanError,
+          'Camera permission is required to scan QR codes. Allow camera access in system settings and try again.',
+        );
+        return;
+      }
+      const scanned = await invoke('plugin:barcode-scanner|scan', {
         cameraDirection: 'back',
         formats: ['QR_CODE'],
       });
@@ -749,8 +783,9 @@
       }
     } catch (err) {
       // A cancelled scan rejects quietly; real errors surface in the form.
-      if (token === scan.token && !/cancel/i.test(String(err))) {
-        showFormError(dom.scanError, String(err));
+      const message = describeError(err);
+      if (token === scan.token && !/cancel/i.test(message)) {
+        showFormError(dom.scanError, message);
       }
     } finally {
       if (token === scan.token) {
@@ -769,7 +804,7 @@
     } catch (err) {
       if (token === scan.token) {
         stopScan({ resetStage: true });
-        showFormError(dom.scanError, String(err));
+        showFormError(dom.scanError, describeError(err));
       }
       return;
     }
@@ -867,7 +902,7 @@
       );
       refresh();
     } catch (err) {
-      showFormError(dom.scanError, String(err));
+      showFormError(dom.scanError, describeError(err));
     } finally {
       dom.scanFileBtn.disabled = false;
       label.textContent = 'Choose image…';
@@ -1008,7 +1043,7 @@
       showToast(`Added ${count} account${count === 1 ? '' : 's'}`, 'success');
       await refresh();
     } catch (err) {
-      showFormError(dom.uriError, String(err));
+      showFormError(dom.uriError, describeError(err));
     } finally {
       setFormBusy(dom.uriForm, false);
     }
@@ -1072,7 +1107,7 @@
       showToast(`Added ${name}`, 'success');
       await refresh();
     } catch (err) {
-      showFormError(dom.manualError, String(err));
+      showFormError(dom.manualError, describeError(err));
     } finally {
       setFormBusy(dom.manualForm, false);
       if (!dom.manualForm.classList.contains('hidden')) syncManualFields();
@@ -1087,7 +1122,7 @@
     try {
       dom.backupText.value = await call('export_backup');
     } catch (err) {
-      showFormError(dom.backupError, String(err));
+      showFormError(dom.backupError, describeError(err));
     } finally {
       dom.backupText.placeholder = 'otpauth://totp/...';
     }
@@ -1140,7 +1175,7 @@
         /* keep imported text visible */
       }
     } catch (err) {
-      showFormError(dom.backupError, String(err));
+      showFormError(dom.backupError, describeError(err));
     } finally {
       dom.backupImportBtn.disabled = false;
     }
@@ -1219,7 +1254,7 @@
     try {
       applySnapshot(await call('reload_vault'));
     } catch (err) {
-      state.error = String(err);
+      state.error = describeError(err);
       render();
     } finally {
       dom.retryBtn.disabled = false;
